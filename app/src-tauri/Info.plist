@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>读取日历以为你准备会议简报与会前建议</string>
+    <key>NSCalendarsFullAccessAlertUsageDescription</key>
+    <string>读取日历以为你准备会议简报与会前建议</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>通过日历应用读取日程以为你准备会议简报</string>
+</dict>
+</plist>

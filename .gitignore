@@ -1,0 +1,24 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+*.sw?
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+
+# Tauri / Rust
+**/target/
+**/gen/schemas/
+
+# Node (app/ has its own .gitignore; keep these as a safety net)
+**/node_modules/
+**/dist/
+**/dist-ssr/

@@ -1,0 +1,1491 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>马哥的馊主意 · 路径 D 原型</title>
+  <style>
+    :root {
+      --cream: #fff8ec;
+      --cream2: #fff1d6;
+      --paper: #ffffff;
+      --ink: #1c1410;
+      --muted: #7a6a58;
+      --line: #f0e0c8;
+      --line2: #e5d0a8;
+      --hi: #ffc933;
+      --hi2: #ffb020;
+      --hi-soft: #fff3c4;
+      --coral: #ff6b4a;
+      --coral-soft: #ffe8e2;
+      --mint: #3dba8c;
+      --mint-soft: #e3f8ef;
+      --sky: #4a90d9;
+      --sky-soft: #e8f2fc;
+      --nav: #2a1f18;
+      --shadow: 0 4px 0 rgba(28,20,16,.06), 0 12px 32px rgba(255,180,40,.12);
+      --font: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%;
+      font-family: var(--font); color: var(--ink);
+      background:
+        radial-gradient(ellipse 80% 50% at 10% 0%, #ffe08a55, transparent),
+        radial-gradient(ellipse 60% 40% at 100% 100%, #ff6b4a22, transparent),
+        #1a120c;
+    }
+    button, textarea, input { font: inherit; color: inherit; }
+    button { cursor: pointer; border: none; background: none; }
+    button:disabled { opacity: .4; cursor: not-allowed; }
+
+    .desk { min-height: 100%; display: grid; place-items: center; padding: 14px; gap: 10px; }
+    .app {
+      width: min(1340px, 100%);
+      height: min(860px, calc(100vh - 48px));
+      display: grid; grid-template-rows: 38px 1fr;
+      border-radius: 16px; overflow: hidden;
+      background: var(--cream);
+      box-shadow: 0 0 0 3px #3d2a18, 0 40px 80px rgba(0,0,0,.45);
+      position: relative;
+    }
+    .titlebar {
+      background: linear-gradient(180deg, #3d2e22, #2a1f18);
+      color: #c4b09a; display: flex; align-items: center; gap: 10px;
+      padding: 0 14px; font-size: 12px;
+    }
+    .dots { display: flex; gap: 6px; }
+    .dots i { width: 11px; height: 11px; border-radius: 50%; }
+    .dots .r { background: #ff5f57; } .dots .y { background: #febc2e; } .dots .g { background: #28c840; }
+    .titlebar b { color: #fff5e0; font-weight: 700; }
+    .titlebar .hint { margin-left: auto; font-size: 11px; color: #9a8570; max-width: 50%; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .shell { display: grid; grid-template-columns: 204px 1fr; min-height: 0; }
+    .nav {
+      background: var(--nav); color: #d4c4b0;
+      display: flex; flex-direction: column; padding: 14px 10px; min-height: 0;
+    }
+    .brand { display: flex; gap: 10px; align-items: center; padding: 4px 8px 14px; border-bottom: 1px solid #3d3028; margin-bottom: 10px; }
+    .brand .txt strong { display: block; color: #fff8ec; font-size: 13.5px; }
+    .brand .txt span { font-size: 10.5px; color: #8a7a68; line-height: 1.35; }
+    .nav .item, .nav .cta {
+      display: flex; align-items: center; gap: 8px; width: 100%;
+      text-align: left; padding: 9px 11px; border-radius: 10px;
+      font-size: 13px; font-weight: 600; margin-bottom: 3px; color: #d4c4b0;
+    }
+    .nav .item:hover { background: #3a2e26; color: #fff; }
+    .nav .item.on { background: #4a3a2c; color: #fff8ec; }
+    .nav .item.on::before { content: ""; width: 4px; height: 14px; background: var(--hi); border-radius: 2px; }
+    .nav .cta {
+      margin: 8px 0; background: linear-gradient(180deg, #ffd24a, var(--hi2));
+      color: #2a1a08; font-weight: 800;
+      box-shadow: 0 3px 0 #c98a10;
+    }
+    .nav .cta:hover { filter: brightness(1.05); }
+    .nav .cta.on { box-shadow: 0 1px 0 #c98a10; transform: translateY(1px); }
+    .nav-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid #3d3028; font-size: 11px; color: #8a7a68; }
+    .nav-foot .ok { color: #6dca9a; }
+
+    .main { min-width: 0; min-height: 0; overflow: auto; position: relative; background: var(--cream); }
+    .view { display: none; min-height: 100%; }
+    .view.on { display: block; animation: pop .22s ease; }
+    @keyframes pop { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+    .pad { padding: 24px 28px 40px; max-width: 880px; }
+    .pad-c { padding: 24px 28px 40px; max-width: 560px; margin: 0 auto; }
+    .pad-full { padding: 0; height: 100%; }
+
+    h1 { margin: 0 0 6px; font-size: 26px; font-weight: 800; letter-spacing: -.03em; line-height: 1.2; }
+    h2 { margin: 0; font-size: 12px; font-weight: 800; letter-spacing: .08em; color: var(--muted); }
+    .sub { margin: 0 0 18px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .between { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+
+    /* Mage avatar */
+    .mage {
+      width: 44px; height: 44px; border-radius: 50%;
+      background: linear-gradient(145deg, #ffe08a, #ffb020);
+      border: 2.5px solid var(--ink);
+      display: grid; place-items: center;
+      flex-shrink: 0; position: relative;
+      box-shadow: 2px 2px 0 rgba(28,20,16,.15);
+    }
+    .mage svg { width: 32px; height: 32px; }
+    .mage.lg { width: 72px; height: 72px; }
+    .mage.lg svg { width: 52px; height: 52px; }
+    .mage.sm { width: 32px; height: 32px; border-width: 2px; }
+    .mage.sm svg { width: 22px; height: 22px; }
+    .bubble {
+      display: flex; gap: 12px; align-items: flex-start;
+      background: var(--paper); border: 2px solid var(--ink);
+      border-radius: 16px 16px 16px 6px; padding: 12px 14px;
+      box-shadow: 3px 3px 0 rgba(28,20,16,.08); margin-bottom: 16px;
+    }
+    .bubble p { margin: 0; font-size: 13.5px; line-height: 1.5; }
+    .bubble .who { font-size: 11px; font-weight: 800; color: var(--hi2); margin-bottom: 2px; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 9px 16px; border-radius: 12px; font-size: 13.5px; font-weight: 700;
+      border: 2px solid var(--ink); background: var(--paper); color: var(--ink);
+      box-shadow: 2px 2px 0 rgba(28,20,16,.12);
+      transition: transform .08s, box-shadow .08s;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn:active { transform: translateY(1px); box-shadow: 0 0 0 rgba(0,0,0,0); }
+    .btn.primary {
+      background: linear-gradient(180deg, #ffd24a, var(--hi));
+      box-shadow: 2px 2px 0 #c98a10;
+    }
+    .btn.coral { background: var(--coral); color: #fff; border-color: #c44; box-shadow: 2px 2px 0 #a33; }
+    .btn.ink { background: var(--ink); color: #fff8ec; box-shadow: 2px 2px 0 #000; }
+    .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--muted); }
+    .btn.ghost:hover { color: var(--ink); background: rgba(0,0,0,.04); }
+    .btn.sm { padding: 5px 11px; font-size: 12px; border-radius: 9px; border-width: 1.5px; box-shadow: 1px 1px 0 rgba(28,20,16,.1); }
+    .btn.lg { padding: 12px 22px; font-size: 15px; }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+      border: 1.5px solid var(--line2); background: var(--paper); color: var(--muted);
+    }
+    .pill.hot { background: var(--coral-soft); border-color: #f5b5a5; color: var(--coral); }
+    .pill.wait { background: var(--sky-soft); border-color: #b5d0f0; color: var(--sky); }
+    .pill.ok { background: var(--mint-soft); border-color: #a8e0c8; color: var(--mint); }
+    .pill.hi { background: var(--hi-soft); border-color: #f0d070; color: #9a6a00; }
+
+    .sticker {
+      display: inline-block; padding: 2px 8px; border-radius: 6px;
+      font-size: 11px; font-weight: 800; border: 1.5px dashed var(--ink);
+      transform: rotate(-3deg); background: var(--hi-soft);
+    }
+
+    .composer {
+      background: var(--paper); border: 2px solid var(--ink); border-radius: 16px;
+      padding: 14px 16px; box-shadow: var(--shadow);
+    }
+    .composer label { display: block; font-weight: 800; font-size: 15px; margin-bottom: 8px; }
+    .composer textarea {
+      width: 100%; min-height: 90px; border: none; resize: vertical;
+      outline: none; line-height: 1.55; font-size: 14.5px; background: transparent;
+    }
+    .composer textarea::placeholder { color: #b0a090; }
+    .composer-bar {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      margin-top: 8px; padding-top: 10px; border-top: 1.5px dashed var(--line2);
+    }
+    .tools { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tool {
+      padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      border: 1.5px solid var(--line2); background: var(--cream); color: var(--muted);
+    }
+    .tool:hover, .tool.on { background: var(--hi-soft); border-color: var(--hi2); color: #6a4800; }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .chip {
+      padding: 8px 13px; border-radius: 999px; border: 1.5px solid var(--ink);
+      background: var(--paper); font-size: 12.5px; font-weight: 600;
+      box-shadow: 1px 1px 0 rgba(28,20,16,.1);
+    }
+    .chip:hover { background: var(--hi-soft); }
+
+    .mat {
+      display: inline-flex; gap: 6px; align-items: center;
+      padding: 5px 10px; border-radius: 8px; background: var(--mint-soft);
+      border: 1.5px solid #a8e0c8; font-size: 12px; margin: 0 6px 8px 0; font-weight: 600;
+    }
+    .mat b { color: var(--mint); }
+
+    /* World setup */
+    .steps-dot { display: flex; gap: 6px; margin-bottom: 16px; }
+    .steps-dot span {
+      height: 6px; flex: 1; border-radius: 3px; background: var(--line2);
+    }
+    .steps-dot span.on { background: var(--hi2); }
+    .steps-dot span.done { background: var(--mint); }
+    .opt-grid { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 18px; }
+    .opt {
+      text-align: left; padding: 12px 14px; border-radius: 12px;
+      border: 2px solid var(--line2); background: var(--paper); font-size: 14px; font-weight: 600;
+    }
+    .opt:hover { border-color: var(--hi2); }
+    .opt.on { border-color: var(--ink); background: var(--hi-soft); box-shadow: 2px 2px 0 rgba(28,20,16,.1); }
+    .opt-multi { display: flex; flex-wrap: wrap; gap: 8px; }
+    .opt-multi .opt { flex: 1 1 40%; text-align: center; }
+
+    /* Analyze */
+    .analyze { max-width: 440px; margin: 40px auto; padding: 0 20px; }
+    .analyze ol { list-style: none; padding: 0; margin: 16px 0 0; }
+    .analyze li {
+      display: flex; gap: 10px; align-items: center; padding: 11px 0;
+      border-bottom: 1.5px dashed var(--line); font-size: 14px; color: #b0a090; font-weight: 600;
+    }
+    .analyze li.done { color: var(--ink); }
+    .analyze li.now { color: var(--ink); font-weight: 800; }
+    .tick {
+      width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line2);
+      display: grid; place-items: center; font-size: 11px; flex-shrink: 0;
+    }
+    .analyze li.done .tick { background: var(--ink); border-color: var(--ink); color: #fff; }
+    .analyze li.now .tick { background: var(--hi); border-color: var(--ink); animation: pulse 1s infinite; }
+    @keyframes pulse { 50% { box-shadow: 0 0 0 6px #ffc93344; } }
+
+    /* Facts intent */
+    .fact {
+      display: grid; grid-template-columns: 68px 1fr; gap: 10px;
+      padding: 9px 0; border-bottom: 1.5px dashed var(--line); font-size: 13.5px;
+    }
+    .tag {
+      font-size: 10.5px; font-weight: 800; padding: 3px 6px; border-radius: 6px; text-align: center; height: fit-content;
+    }
+    .tag.ok { background: var(--mint-soft); color: var(--mint); }
+    .tag.guess { background: var(--hi-soft); color: #9a6a00; }
+    .tag.todo { background: #f0ebe3; color: var(--muted); }
+    .intent-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 16px; }
+    .intent-opt {
+      text-align: left; padding: 12px 14px; border-radius: 12px;
+      border: 2px solid var(--line2); background: var(--paper); font-size: 13.5px; font-weight: 600;
+    }
+    .intent-opt.on { border-color: var(--ink); background: var(--hi-soft); }
+
+    /* Workspace */
+    .ws { display: grid; grid-template-columns: 1fr 292px; min-height: 100%; }
+    .ws-main {
+      padding: 18px 22px 110px; border-right: 2px solid var(--line);
+      overflow: auto; max-height: calc(860px - 38px);
+    }
+    .ws-side {
+      background: var(--cream2); padding: 14px 12px 24px;
+      overflow: auto; max-height: calc(860px - 38px); font-size: 12.5px;
+    }
+    .ws-side h3 {
+      margin: 14px 0 8px; font-size: 10.5px; font-weight: 800;
+      letter-spacing: .1em; color: var(--muted);
+    }
+    .ws-side h3:first-child { margin-top: 0; }
+    .side-card {
+      background: var(--paper); border: 1.5px solid var(--ink); border-radius: 12px;
+      padding: 10px 12px; margin-bottom: 8px; line-height: 1.45;
+      box-shadow: 2px 2px 0 rgba(28,20,16,.06);
+    }
+    .side-card button.link { font-weight: 800; display: block; margin-bottom: 4px; text-align: left; width: 100%; }
+    .side-card button.link:hover { color: var(--coral); }
+    .mark { background: var(--hi-soft); padding: 0 2px; border-radius: 2px; font-weight: 600; }
+
+    .goal {
+      background: #fff; border: 2px solid var(--ink); border-left: 5px solid var(--ink);
+      border-radius: 12px; padding: 10px 12px; margin: 12px 0 14px;
+      display: flex; justify-content: space-between; gap: 10px;
+    }
+    .goal .lbl { font-size: 10.5px; font-weight: 800; color: var(--muted); letter-spacing: .06em; }
+    .goal .txt { font-size: 13.5px; font-weight: 750; margin-top: 2px; }
+
+    .judge { margin-bottom: 14px; max-width: 620px; }
+    .judge .lbl { font-size: 10.5px; font-weight: 800; color: var(--muted); letter-spacing: .06em; margin-bottom: 4px; }
+    .judge p { margin: 0; font-size: 15.5px; line-height: 1.5; font-weight: 650; }
+
+    .speech {
+      max-width: 620px; background: linear-gradient(180deg, #fff8d0, var(--hi-soft));
+      border: 2px solid var(--ink); border-radius: 4px 4px 14px 14px;
+      padding: 14px 16px; margin-bottom: 10px;
+      box-shadow: 3px 4px 0 rgba(28,20,16,.1); position: relative;
+    }
+    .speech::before {
+      content: ""; position: absolute; top: -7px; left: 50%; transform: translateX(-50%);
+      width: 64px; height: 14px; background: #ffe9a0aa; border: 1px solid #e0c06088;
+    }
+    .speech .lbl { font-size: 10.5px; font-weight: 900; letter-spacing: .12em; color: #8a6410; margin-bottom: 8px; }
+    .speech .body { font-size: 14px; line-height: 1.65; white-space: pre-wrap; outline: none; min-height: 3.5em; }
+    .speech .bar { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1.5px dashed #e0c060; }
+    .rewrites { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; max-width: 620px; }
+    .rewrites .btn { background: transparent; border-style: dashed; }
+
+    .steps { list-style: none; padding: 0; margin: 0 0 14px; max-width: 620px; counter-reset: s; }
+    .steps li {
+      counter-increment: s; display: grid; grid-template-columns: 26px 1fr; gap: 10px;
+      padding: 8px 0; border-bottom: 1.5px dashed var(--line); font-size: 13.5px; font-weight: 600;
+    }
+    .steps li::before {
+      content: counter(s); width: 24px; height: 24px; border-radius: 50%;
+      background: var(--ink); color: #fff; font-size: 11px; font-weight: 800;
+      display: grid; place-items: center;
+    }
+    .branch { border-bottom: 1.5px dashed var(--line); max-width: 620px; }
+    .branch summary {
+      cursor: pointer; padding: 10px 0; font-weight: 750; font-size: 13.5px;
+      list-style: none; display: flex; justify-content: space-between;
+    }
+    .branch summary::-webkit-details-marker { display: none; }
+    .branch p { margin: 0 0 10px; font-size: 13px; color: var(--muted); line-height: 1.55; font-weight: 500; }
+
+    .caution {
+      max-width: 620px; padding: 10px 12px; border-radius: 12px;
+      border: 2px dashed var(--coral); background: var(--coral-soft);
+      font-size: 12.5px; color: var(--muted); margin: 12px 0; font-weight: 500;
+    }
+    .caution b { color: var(--coral); display: block; margin-bottom: 2px; font-size: 12px; }
+
+    .banner {
+      display: none; max-width: 620px; margin-bottom: 12px; padding: 10px 12px;
+      border-radius: 12px; background: var(--mint-soft); border: 2px solid #a8e0c8;
+      font-size: 13px; color: #1a6b48; font-weight: 750;
+    }
+    .banner.on { display: flex; gap: 8px; align-items: center; }
+
+    .dock {
+      position: sticky; bottom: 0; margin: 16px -22px 0; padding: 12px 22px 14px;
+      background: linear-gradient(180deg, transparent, var(--cream) 24%);
+    }
+    .dock-inner {
+      background: var(--paper); border: 2px solid var(--ink); border-radius: 14px;
+      padding: 10px 12px; box-shadow: var(--shadow);
+    }
+    .dock-modes { display: flex; gap: 6px; margin-bottom: 8px; }
+    .dock-modes button {
+      padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: var(--muted);
+    }
+    .dock-modes button.on { background: var(--hi-soft); color: var(--ink); border: 1.5px solid var(--ink); }
+    .dock-row { display: flex; gap: 8px; align-items: flex-end; }
+    .dock-row textarea {
+      flex: 1; min-height: 38px; border: none; resize: vertical; outline: none;
+      font-size: 13.5px; background: transparent;
+    }
+    .primary-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+
+    /* Today */
+    .attn-item {
+      display: grid; grid-template-columns: 64px 1fr auto; gap: 12px; align-items: center;
+      width: 100%; text-align: left; padding: 12px 6px; border-bottom: 1.5px dashed var(--line);
+    }
+    .attn-item:hover { background: #fff8; }
+    .attn-item .t { font-size: 12px; font-weight: 800; color: var(--muted); }
+    .attn-item .t.hot { color: var(--coral); }
+    .attn-item .title { margin: 0 0 2px; font-weight: 800; font-size: 14px; }
+    .attn-item .desc { margin: 0; font-size: 12.5px; color: var(--muted); }
+    .empty {
+      padding: 22px; border: 2px dashed var(--line2); border-radius: 14px;
+      text-align: center; color: var(--muted); font-size: 13.5px; margin-top: 12px;
+    }
+
+    /* Share modal */
+    .modal-bg {
+      display: none; position: absolute; inset: 0; z-index: 40;
+      background: rgba(28,20,16,.4); place-items: center; padding: 20px;
+    }
+    .modal-bg.on { display: grid; }
+    .share-card {
+      width: min(380px, 100%); background: var(--cream);
+      border: 3px solid var(--ink); border-radius: 18px; padding: 18px;
+      box-shadow: 6px 6px 0 rgba(28,20,16,.2);
+    }
+    .share-card .head { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+    .share-card .head strong { font-size: 14px; }
+    .share-card .head span { font-size: 11px; color: var(--muted); display: block; }
+    .share-sec { margin-bottom: 12px; }
+    .share-sec .k {
+      font-size: 10.5px; font-weight: 900; letter-spacing: .1em; color: var(--hi2);
+      margin-bottom: 4px;
+    }
+    .share-sec p { margin: 0; font-size: 13.5px; line-height: 1.5; font-weight: 600; }
+    .tier { display: flex; gap: 8px; margin: 12px 0; }
+    .tier button {
+      flex: 1; padding: 8px; border-radius: 10px; border: 2px solid var(--line2);
+      font-size: 12px; font-weight: 700; background: var(--paper);
+    }
+    .tier button.on { border-color: var(--ink); background: var(--hi-soft); }
+
+    /* H5 mock */
+    .h5-frame {
+      max-width: 390px; margin: 0 auto; min-height: 100%;
+      background: var(--cream); border-left: 1px solid var(--line); border-right: 1px solid var(--line);
+    }
+    .h5-top {
+      padding: 12px 16px; background: var(--nav); color: #fff8ec;
+      font-size: 13px; font-weight: 700; text-align: center;
+    }
+
+    /* Feedback modal */
+    .modal-box {
+      width: min(400px, 100%); background: var(--paper);
+      border: 3px solid var(--ink); border-radius: 16px; padding: 20px;
+      box-shadow: 6px 6px 0 rgba(28,20,16,.15);
+    }
+    .modal-box h3 { margin: 0 0 6px; font-size: 18px; font-weight: 800; }
+    .q { margin-bottom: 12px; }
+    .q .ql { font-size: 12.5px; font-weight: 750; margin-bottom: 6px; }
+    .q .opts { display: flex; flex-wrap: wrap; gap: 6px; }
+    .q .opts button {
+      padding: 6px 10px; border-radius: 9px; border: 1.5px solid var(--line2);
+      font-size: 12px; font-weight: 600; background: var(--cream);
+    }
+    .q .opts button.on { border-color: var(--ink); background: var(--hi-soft); }
+
+    .toast {
+      position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%) scale(.9);
+      background: var(--ink); color: var(--hi); padding: 12px 20px; border-radius: 12px;
+      font-size: 16px; font-weight: 900; letter-spacing: .08em;
+      opacity: 0; pointer-events: none; transition: .2s; z-index: 50;
+      border: 3px solid var(--hi); box-shadow: 4px 4px 0 #000;
+    }
+    .toast.on { opacity: 1; transform: translateX(-50%) scale(1) rotate(-4deg); }
+
+    .list-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      width: 100%; text-align: left; padding: 12px 4px; border-bottom: 1.5px dashed var(--line);
+    }
+    .list-row h4 { margin: 0 0 2px; font-size: 14px; font-weight: 800; }
+    .list-row p { margin: 0; font-size: 12.5px; color: var(--muted); }
+    .back { font-size: 12.5px; font-weight: 700; color: var(--muted); margin-bottom: 10px; }
+    .back:hover { color: var(--ink); }
+
+    .demo {
+      position: fixed; left: 10px; bottom: 10px; z-index: 60;
+      width: 188px; background: rgba(28,20,16,.94); color: #e8dcc8;
+      border-radius: 12px; padding: 10px; font-size: 11px;
+      border: 2px solid #5a4030; box-shadow: 0 8px 24px rgba(0,0,0,.4);
+    }
+    .demo strong { color: var(--hi); display: block; margin-bottom: 6px; font-size: 12px; }
+    .demo button {
+      display: block; width: 100%; text-align: left; padding: 6px 8px;
+      border-radius: 8px; color: #c4b09a; font-size: 11.5px; margin-bottom: 2px; font-weight: 600;
+    }
+    .demo button:hover, .demo button.on { background: #3d2e22; color: #fff; }
+    .demo .note { color: #8a7a68; margin-top: 6px; line-height: 1.4; }
+
+    @media (max-width: 900px) {
+      .ws { grid-template-columns: 1fr; }
+      .ws-side { display: none; }
+      .shell { grid-template-columns: 1fr; }
+      .nav { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Comic mage face -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+    <symbol id="mage-face" viewBox="0 0 64 64">
+      <circle cx="32" cy="32" r="28" fill="#ffd89a"/>
+      <ellipse cx="22" cy="28" rx="3.2" ry="4" fill="#1c1410"/>
+      <ellipse cx="42" cy="28" rx="3.2" ry="4" fill="#1c1410"/>
+      <path d="M20 40c4 6 20 6 24 0" fill="none" stroke="#1c1410" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M14 22c4-6 10-8 14-6" fill="none" stroke="#1c1410" stroke-width="2" stroke-linecap="round"/>
+      <path d="M50 22c-4-6-10-8-14-6" fill="none" stroke="#1c1410" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="48" cy="36" r="4" fill="#ff6b4a" opacity=".7"/>
+    </symbol>
+  </svg>
+
+  <div class="demo" id="demo">
+    <strong>路径 D 演示</strong>
+    <button type="button" data-demo="D" class="on">D 全流程（推荐）</button>
+    <button type="button" data-demo="B">B 今天回访</button>
+    <button type="button" data-demo="H5">H5 分享落地</button>
+    <button type="button" data-demo="free">自由探索</button>
+    <div class="note" id="demoNote">从欢迎跑到分享卡。左栏可跳页，状态会保留。</div>
+  </div>
+
+  <div class="desk">
+    <div class="app" id="app">
+      <div class="titlebar">
+        <div class="dots"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+        <b>马哥的馊主意</b>
+        <span class="hint" id="flowHint">路径 D · 冷启动</span>
+      </div>
+
+      <div class="shell">
+        <aside class="nav">
+          <div class="brand">
+            <div class="mage sm"><svg><use href="#mage-face"/></svg></div>
+            <div class="txt">
+              <strong>马哥的馊主意</strong>
+              <span>少绕弯，少背锅</span>
+            </div>
+          </div>
+          <button type="button" class="item" data-go="today">今天</button>
+          <button type="button" class="cta" data-go="rescue">救个急</button>
+          <button type="button" class="item" data-go="cases">事情</button>
+          <button type="button" class="item" data-go="person">人物</button>
+          <button type="button" class="item" data-go="project">项目</button>
+          <button type="button" class="item" data-go="ideas">主意库</button>
+          <div class="nav-foot">
+            <div class="ok" id="localStatus">● 本地 · 未出域</div>
+            <button type="button" class="item" style="margin-top:8px;font-size:12px;padding:6px 10px" data-go="settings">设置 · BYOK</button>
+          </div>
+        </aside>
+
+        <main class="main" id="main">
+          <!-- WELCOME -->
+          <section class="view on" id="view-welcome">
+            <div class="pad-c" style="padding-top:48px;text-align:center">
+              <div class="mage lg" style="margin:0 auto 16px"><svg><use href="#mage-face"/></svg></div>
+              <h1>马哥的馊主意</h1>
+              <p class="sub" style="font-weight:700;color:#9a6a00">少绕弯，少背锅，把事办明白。</p>
+              <div class="bubble" style="text-align:left">
+                <div class="mage sm"><svg><use href="#mage-face"/></svg></div>
+                <div>
+                  <div class="who">马哥</div>
+                  <p>把聊天或眼前破事丢进来。我先拆局，再给你一句能直接发出去的话。本地优先，Key 你自己带着。</p>
+                </div>
+              </div>
+              <button type="button" class="btn primary lg" id="btnWelcome">先试一次</button>
+              <div style="margin-top:10px"><button type="button" class="btn ghost sm">隐私怎么保证？</button></div>
+            </div>
+          </section>
+
+          <!-- WORLD SETUP -->
+          <section class="view" id="view-world">
+            <div class="pad-c">
+              <div class="steps-dot" id="worldDots"><span class="on"></span><span></span><span></span></div>
+              <div class="bubble">
+                <div class="mage sm"><svg><use href="#mage-face"/></svg></div>
+                <div>
+                  <div class="who">马哥</div>
+                  <p id="worldBubble">先花一分钟建你的战场。可跳过，但补上了我更准。</p>
+                </div>
+              </div>
+              <h1 id="worldTitle" style="font-size:22px">我是谁？</h1>
+              <p class="sub" id="worldSub">选最贴近的就行，不是简历。</p>
+              <div class="opt-grid" id="worldOpts"></div>
+              <div class="between">
+                <button type="button" class="btn ghost" id="btnWorldSkip">跳过，先办事</button>
+                <button type="button" class="btn primary" id="btnWorldNext">下一步</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- TODAY -->
+          <section class="view" id="view-today">
+            <div class="pad">
+              <div class="between">
+                <div>
+                  <h1>今天</h1>
+                  <p class="sub" id="todaySub">打开就知道最该动哪件。</p>
+                </div>
+                <span class="pill hi" id="pendingPill" hidden>待确认更新</span>
+              </div>
+              <div class="composer">
+                <label>今天又遇到什么破事了？</label>
+                <textarea id="todayInput" placeholder="一句话，或粘贴聊天"></textarea>
+                <div class="composer-bar">
+                  <div class="tools">
+                    <button type="button" class="tool" data-go="rescue">粘贴聊天</button>
+                    <button type="button" class="tool">上传</button>
+                  </div>
+                  <button type="button" class="btn primary sm" id="todayAsk">问马哥</button>
+                </div>
+              </div>
+              <div style="margin-top:24px">
+                <div class="between" style="margin-bottom:8px;padding-bottom:8px;border-bottom:1.5px solid var(--line)">
+                  <h2 style="color:var(--ink);letter-spacing:0;font-size:13px">现在最值得看</h2>
+                  <span style="font-size:11px;color:var(--muted)">最多 3 条</span>
+                </div>
+                <div id="attnList"></div>
+                <div class="empty" id="attnEmpty">还没有要你立刻动的事。丢一件破事给马哥吧。</div>
+              </div>
+              <div style="margin-top:22px" id="meetingBlock" hidden>
+                <h2 style="margin-bottom:8px;color:var(--ink);letter-spacing:0;font-size:13px">下一场会</h2>
+                <div class="side-card" style="border-width:2px">
+                  <div class="row" style="margin-bottom:6px"><span class="pill">14:00</span><strong>项目评审</strong></div>
+                  <p style="margin:0 0 10px;font-size:13px">马哥：大概率确认范围。带着核心版文档 + 联调风险进场。</p>
+                  <button type="button" class="btn sm ink" data-go="workspace">看准备</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- RESCUE -->
+          <section class="view" id="view-rescue">
+            <div class="pad-c">
+              <div class="bubble">
+                <div class="mage sm"><svg><use href="#mage-face"/></svg></div>
+                <div>
+                  <div class="who">马哥</div>
+                  <p>一句话就行。有聊天直接粘——这比你重新描述清楚一百倍。</p>
+                </div>
+              </div>
+              <h1 style="font-size:24px">把这件破事丢过来</h1>
+              <p class="sub">不用先建通讯录。芯片点一下，或自己贴。</p>
+              <div class="composer">
+                <div id="rescueMats" hidden></div>
+                <textarea id="rescueInput" rows="5" placeholder="例如：周五要上线，老板又让我今晚交完整文档。"></textarea>
+                <div class="composer-bar">
+                  <div class="tools">
+                    <button type="button" class="tool" id="btnPasteChat">+ 粘贴聊天</button>
+                    <button type="button" class="tool">+ 截图</button>
+                    <button type="button" class="tool">+ 会议</button>
+                  </div>
+                  <button type="button" class="btn primary" id="btnAnalyze">让马哥看看</button>
+                </div>
+              </div>
+              <div class="chips">
+                <button type="button" class="chip" data-fill="老板突然问进度，我其实卡在联调。">老板问进度</button>
+                <button type="button" class="chip" data-fill="周五要上线，但老板又让我今晚交一份完整文档。两头都像不能拖。">上线 vs 文档</button>
+                <button type="button" class="chip" data-fill="会上被点名，没准备好。">会上被点名</button>
+                <button type="button" class="chip" data-fill="跨团队不回，上线卡他们。">推不动</button>
+                <button type="button" class="chip" data-fill="需求不合理，怎么拒才不撕破脸？">怎么拒绝</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- ANALYZING -->
+          <section class="view" id="view-analyzing">
+            <div class="analyze">
+              <div class="row" style="margin-bottom:8px">
+                <div class="mage"><svg><use href="#mage-face"/></svg></div>
+                <div>
+                  <h1 style="font-size:20px;margin:0">马哥在拆这盘棋</h1>
+                  <p class="sub" style="margin:4px 0 0">不是空转。每一步都是真的在干活。</p>
+                </div>
+              </div>
+              <ol id="analyzeSteps">
+                <li class="done"><span class="tick">✓</span>读材料</li>
+                <li class="done"><span class="tick">✓</span>对上人与项目</li>
+                <li class="now"><span class="tick">·</span>找真正的冲突</li>
+                <li><span class="tick"></span>确认你想保住什么</li>
+                <li><span class="tick"></span>整理能直接用的话</li>
+              </ol>
+              <button type="button" class="btn ghost sm" style="margin-top:14px" data-go="rescue">取消</button>
+            </div>
+          </section>
+
+          <!-- INTENT -->
+          <section class="view" id="view-intent">
+            <div class="pad-c">
+              <button type="button" class="back" data-go="rescue">← 改输入</button>
+              <h1 style="font-size:22px">周五上线 vs 今晚文档</h1>
+              <p class="sub">先对齐发生了什么，再问你想保住什么——我不替你做主。</p>
+              <div class="composer" style="margin-bottom:16px;box-shadow:none">
+                <h2 style="color:var(--ink);letter-spacing:0;margin-bottom:8px;font-size:12px">马哥看到的是</h2>
+                <div class="fact"><span class="tag ok">已确认</span><span>周五上线是已承诺时间</span></div>
+                <div class="fact"><span class="tag ok">已确认</span><span>老板要今晚完整文档</span></div>
+                <div class="fact"><span class="tag guess">推测</span><span>文档可能明早向上汇报用</span></div>
+                <div class="fact"><span class="tag todo">待补</span><span>会砸到联调哪一环</span></div>
+              </div>
+              <h2 style="color:var(--ink);letter-spacing:0;font-size:15px;font-weight:800">这次你最想保住什么？</h2>
+              <p class="sub" style="margin-bottom:8px">没有默认正确答案。</p>
+              <div class="intent-list" id="intentList">
+                <button type="button" class="intent-opt" data-goal="both">两件都做，帮我排先后</button>
+                <button type="button" class="intent-opt on" data-goal="ship">保住周五上线，文档可降级</button>
+                <button type="button" class="intent-opt" data-goal="doc">今晚文档优先</button>
+                <button type="button" class="intent-opt" data-goal="no">不想接这份文档</button>
+                <button type="button" class="intent-opt" data-goal="compare">先比较一下</button>
+              </div>
+              <div class="row" style="justify-content:flex-end">
+                <button type="button" class="btn primary" id="btnToWs">按这个目标给建议</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- WORKSPACE -->
+          <section class="view" id="view-workspace">
+            <div class="pad-full">
+              <div class="ws">
+                <div class="ws-main">
+                  <div class="row" style="margin-bottom:8px">
+                    <span class="pill hot" id="casePill">需要你行动</span>
+                    <span class="pill">王明</span>
+                    <span class="pill">首页改版</span>
+                    <span class="sticker" id="caseSticker">处理中</span>
+                  </div>
+                  <h1 style="font-size:22px" id="caseTitle">周五上线 vs 今晚完整文档</h1>
+
+                  <div class="banner" id="changeBanner">
+                    <span class="sticker" style="transform:none;background:var(--mint-soft)">更新</span>
+                    已根据对方新回复改了话术和下一步（目标未变）
+                  </div>
+
+                  <div class="goal">
+                    <div>
+                      <div class="lbl">你想达到的结果</div>
+                      <div class="txt" id="goalText">保住周五上线；文档可降级为核心版</div>
+                    </div>
+                    <button type="button" class="btn sm" data-go="intent">改目标</button>
+                  </div>
+
+                  <div class="judge">
+                    <div class="row" style="margin-bottom:6px">
+                      <div class="mage sm"><svg><use href="#mage-face"/></svg></div>
+                      <div class="lbl" style="margin:0">马哥判断</div>
+                    </div>
+                    <p id="judgeText">按你的目标，今晚完整交两件是假选项。先拆核心版，逼出优先级，再动手。</p>
+                  </div>
+
+                  <div class="speech">
+                    <div class="lbl">直接这么说</div>
+                    <div class="body" id="speechText" contenteditable="true">可以，我今晚能切到文档。先同步影响：
+
+如果今晚做完整版，周五联调窗口会从大约 4 小时压到不足 2 小时。
+
+建议：今晚先交核心版（结论 + 风险 + 节点），明早 10 点前补完整。你看这个取舍可以吗？</div>
+                    <div class="bar">
+                      <button type="button" class="btn sm" type="button">编辑</button>
+                      <button type="button" class="btn sm primary" id="btnCopy">复制</button>
+                    </div>
+                  </div>
+                  <div class="rewrites">
+                    <button type="button" class="btn sm" data-rw="short">再短点</button>
+                    <button type="button" class="btn sm" data-rw="oral">更口语</button>
+                    <button type="button" class="btn sm" data-rw="firm">强硬点</button>
+                    <button type="button" class="btn sm" data-rw="safe">稳妥点</button>
+                  </div>
+
+                  <h2 style="margin-bottom:8px;color:var(--ink);letter-spacing:0;font-size:12px">现在先做什么</h2>
+                  <ol class="steps" id="stepList">
+                    <li>估算切任务对联调的损伤</li>
+                    <li>把影响 + 两方案发给老板</li>
+                    <li>等优先级明确后再切换</li>
+                  </ol>
+
+                  <h2 style="margin-bottom:4px;color:var(--ink);letter-spacing:0;font-size:12px">对方要是继续压</h2>
+                  <details class="branch open">
+                    <summary>「两件事都不能影响」 <span class="btn sm">展开</span></summary>
+                    <p>先认目标，再给硬约束：联调窗口是物理限制。请他指定优先保哪一个。</p>
+                  </details>
+                  <details class="branch">
+                    <summary>「文档今晚必须完整」 <span class="btn sm">展开</span></summary>
+                    <p>接文档优先，把上线风险写死请确认后再切。</p>
+                  </details>
+                  <details class="branch">
+                    <summary>「你看着办」 <span class="btn sm">展开</span></summary>
+                    <p>不接模糊授权。回 1 保上线核心版 / 2 保完整文档。</p>
+                  </details>
+
+                  <div class="caution"><b>这招别乱用</b>只有你真能交核心版时才拆。交不出就谈资源，别透支信任。</div>
+
+                  <div class="dock">
+                    <div class="primary-actions">
+                      <button type="button" class="btn primary" id="btnSent">我发出去了</button>
+                      <button type="button" class="btn" id="btnEnd">这件事结束了</button>
+                      <button type="button" class="btn coral" id="btnShare">生成分享卡</button>
+                      <button type="button" class="btn ghost sm" data-go="today">回今天</button>
+                    </div>
+                    <div class="dock-inner">
+                      <div class="dock-modes">
+                        <button type="button" class="on" data-mode="reply">粘贴对方回复</button>
+                        <button type="button" data-mode="fact">补充事实</button>
+                        <button type="button" data-mode="ask">追问</button>
+                      </div>
+                      <div class="dock-row">
+                        <textarea id="dockInput" placeholder="对方回了？贴这里，还是同一件事。"></textarea>
+                        <button type="button" class="btn primary sm" id="btnDock">更新建议</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <aside class="ws-side">
+                  <h3>上下文</h3>
+                  <div class="side-card">
+                    <button type="button" class="link" data-go="person">王明 · 老板</button>
+                    日常先结论；风险要依据+备选。最近对进度敏感。
+                  </div>
+                  <div class="side-card">
+                    <button type="button" class="link" data-go="project">首页改版</button>
+                    周五上线已承诺；与今晚文档冲突。
+                  </div>
+                  <h3>材料</h3>
+                  <div class="side-card">
+                    <div style="font-size:10px;font-weight:800;color:var(--muted);margin-bottom:4px">聊天 · 11:42</div>
+                    「<span class="mark">今晚把完整文档交一下，明早我要用。</span>」
+                  </div>
+                  <h3>出域</h3>
+                  <div class="side-card" style="color:var(--muted);font-size:12px">
+                    仅摘要片段 · 原聊天未上传
+                  </div>
+                  <h3>版本</h3>
+                  <div class="side-card" id="verInfo">建议 v1 · 保上线</div>
+                  <button type="button" class="btn primary block" style="margin-top:12px;width:100%" id="btnShare2">生成分享卡</button>
+                </aside>
+              </div>
+            </div>
+          </section>
+
+          <!-- CASES / PERSON / PROJECT / IDEAS / SETTINGS thin -->
+          <section class="view" id="view-cases">
+            <div class="pad">
+              <div class="between">
+                <div><h1>事情</h1><p class="sub">该你动 · 在等球 · 已结束</p></div>
+                <button type="button" class="btn primary" data-go="rescue">新建</button>
+              </div>
+              <div id="casesList"></div>
+            </div>
+          </section>
+
+          <section class="view" id="view-person">
+            <div class="pad">
+              <button type="button" class="back" data-go="workspace">← 返回当前事情</button>
+              <div class="row" style="margin-bottom:8px"><div class="mage"><svg><use href="#mage-face"/></svg></div><h1 style="margin:0">王明</h1></div>
+              <p class="sub">直属老板 · 从事情里长出来的</p>
+              <div class="side-card" style="border-width:2px;margin-bottom:10px">
+                <h2 style="color:var(--ink);margin-bottom:6px;font-size:12px">怎么跟他合作</h2>
+                <p style="margin:0;font-size:14px;font-weight:600">先结论。沾风险就绑依据和备选。别只报「正常」。</p>
+              </div>
+              <div class="side-card" id="personCand" hidden style="border-style:dashed;border-width:2px">
+                <h2 style="color:var(--ink);margin-bottom:6px;font-size:12px">候选更新 · 不偷偷写</h2>
+                <p style="margin:0 0 10px;font-size:13px;color:var(--muted)">风险场景需要依据+备选（本次事情）</p>
+                <button type="button" class="btn sm primary" id="btnAcceptP">加入画像</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="view" id="view-project">
+            <div class="pad">
+              <button type="button" class="back" data-go="workspace">← 返回当前事情</button>
+              <div class="row" style="margin-bottom:6px"><span class="pill hot">有风险</span></div>
+              <h1>首页改版</h1>
+              <p class="sub">周五上线 · 卡点是承诺对撞，不是方案</p>
+              <div class="side-card" style="border-width:2px">
+                <button type="button" class="list-row" data-go="workspace" style="border:0;padding:0">
+                  <div><h4>周五上线 vs 今晚文档</h4><p id="projNext">下一步：发方案</p></div>
+                  <span class="pill hot" id="projPill">需要你行动</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section class="view" id="view-ideas">
+            <div class="pad">
+              <h1>主意库</h1>
+              <p class="sub">先薄着。按我的情况改 = 新建事 + 方法参考。</p>
+              <button type="button" class="list-row" id="ideaUse">
+                <div><h4>两件都急，先逼取舍</h4><p>贴合你当前事</p></div>
+                <span class="btn sm primary">结合当前事</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="view" id="view-settings">
+            <div class="pad-c">
+              <h1>设置</h1>
+              <p class="sub">模型与密钥只在这里。</p>
+              <div class="side-card" style="border-width:2px">
+                <div class="between" style="padding:8px 0;border-bottom:1px dashed var(--line)"><span>模型</span><b>DeepSeek</b></div>
+                <div class="between" style="padding:8px 0;border-bottom:1px dashed var(--line)"><span>API Key</span><span class="pill ok">钥匙串</span></div>
+                <div class="between" style="padding:8px 0"><span>战场三问</span><button type="button" class="btn sm" data-go="world">重设</button></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- H5 LANDING -->
+          <section class="view" id="view-h5">
+            <div class="h5-frame">
+              <div class="h5-top">分享 · 马哥的馊主意</div>
+              <div style="padding:16px">
+                <div class="share-card" style="width:100%;box-shadow:3px 3px 0 rgba(28,20,16,.12);margin-bottom:16px">
+                  <div class="head">
+                    <div class="mage"><svg><use href="#mage-face"/></svg></div>
+                    <div><strong>马哥的馊主意</strong><span>可公开 · 已脱敏</span></div>
+                  </div>
+                  <div class="share-sec"><div class="k">情景</div><p id="h5Sit">上线窗口与临时完整文档撞车，两边都像不能拖。</p></div>
+                  <div class="share-sec"><div class="k">思路</div><p id="h5Think">别默默两头扛。先拆交付物，逼决策人做取舍。</p></div>
+                  <div class="share-sec"><div class="k">解决方案</div><p id="h5Sol">核心版今晚 + 完整版明早；同步联调损伤，请对方点优先级。</p></div>
+                </div>
+                <div class="bubble">
+                  <div class="mage sm"><svg><use href="#mage-face"/></svg></div>
+                  <div>
+                    <div class="who">马哥</div>
+                    <p>看着眼熟？换成你的战场试一把。先花一分钟设环境，也能跳过。</p>
+                  </div>
+                </div>
+                <button type="button" class="btn primary lg" style="width:100%" id="btnH5Try">按我的情况试</button>
+                <button type="button" class="btn ghost" style="width:100%;margin-top:8px" id="btnH5Skip">跳过设置，直接试水</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- MODALS -->
+          <div class="modal-bg" id="modalFeedback">
+            <div class="modal-box">
+              <div class="row" style="margin-bottom:8px">
+                <div class="mage sm"><svg><use href="#mage-face"/></svg></div>
+                <h3 style="margin:0">这事怎么样了？</h3>
+              </div>
+              <p class="sub">三问以内，用来沉淀，不是满意度调查。</p>
+              <div class="q"><div class="ql">1. 话术用了吗？</div>
+                <div class="opts"><button type="button" class="on">用了</button><button type="button">改过再用</button><button type="button">没敢用</button></div>
+              </div>
+              <div class="q"><div class="ql">2. 对方怎样？</div>
+                <div class="opts"><button type="button" class="on">接受取舍</button><button type="button">继续压</button><button type="button">没明确</button></div>
+              </div>
+              <div class="q"><div class="ql">3. 结果</div>
+                <div class="opts"><button type="button" class="on">管用</button><button type="button">一般</button><button type="button">翻车</button></div>
+              </div>
+              <div class="row" style="justify-content:flex-end">
+                <button type="button" class="btn ghost" id="fbSkip">跳过</button>
+                <button type="button" class="btn primary" id="fbDone">完成并生成分享卡</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-bg" id="modalShare">
+            <div class="share-card">
+              <div class="head">
+                <div class="mage"><svg><use href="#mage-face"/></svg></div>
+                <div><strong>分享卡预览</strong><span>情景 · 思路 · 解决方案</span></div>
+              </div>
+              <div class="share-sec"><div class="k">情景</div><p id="shSit">上线窗口与临时完整文档撞车。</p></div>
+              <div class="share-sec"><div class="k">思路</div><p id="shThink">先拆交付，逼取舍，不两头默扛。</p></div>
+              <div class="share-sec"><div class="k">解决方案</div><p id="shSol">核心版今晚 + 完整版后补；同步联调风险请拍板。</p></div>
+              <div class="tier">
+                <button type="button" class="on" id="tierPub">可公开 · 强脱敏</button>
+                <button type="button" id="tierFriend">仅好友 · 少改</button>
+              </div>
+              <div class="row">
+                <button type="button" class="btn ghost sm" id="shareClose">关闭</button>
+                <button type="button" class="btn primary" id="shareCopy" style="flex:1">复制卡片文案</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="toast" id="toast">抄走了</div>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const S = {
+      view: "welcome",
+      worldStep: 0,
+      world: { who: null, where: null, with: [] },
+      worldDone: false,
+      case: null,
+      dockMode: "reply",
+      shareTier: "pub",
+      personCand: false,
+      pending: 0,
+      hasMeeting: false,
+    };
+
+    const WORLD = [
+      {
+        title: "我是谁？",
+        sub: "选最贴近的就行，不是简历。",
+        bubble: "你站在战场的哪个位置？影响我怎么跟你说话。",
+        key: "who",
+        multi: false,
+        opts: ["IC 执行", "骨干 / 小组长", "带人经理", "产品 / 设计", "其它岗位"],
+      },
+      {
+        title: "我在哪？",
+        sub: "公司体感，不查户口。",
+        bubble: "大厂和创业公司，同一句话杀伤力不一样。",
+        key: "where",
+        multi: false,
+        opts: ["互联网大厂/中大厂", "创业公司", "传统/国企感", "外包/乙方", "自由/其它"],
+      },
+      {
+        title: "常跟谁打交道？",
+        sub: "可多选。不建通讯录。",
+        bubble: "你的破事通常冲着谁来？",
+        key: "with",
+        multi: true,
+        opts: ["直属老板", "跨团队", "下属", "客户/外部", "平级同事"],
+      },
+    ];
+
+    const GOALS = {
+      both: "两件都尽量做，帮排先后",
+      ship: "保住周五上线；文档可降核心版",
+      doc: "今晚文档优先；上线可调",
+      no: "不想接文档，想拒或转交",
+      compare: "先比较方案再决定",
+    };
+    const SPEECH = {
+      ship: "可以，我今晚能切到文档。先同步影响：\n\n如果今晚做完整版，周五联调窗口会从大约 4 小时压到不足 2 小时。\n\n建议：今晚先交核心版（结论 + 风险 + 节点），明早 10 点前补完整。你看这个取舍可以吗？",
+      both: "两件我都接。建议今晚：文档核心版 + 联调保关键路径；完整文档明早补。你更想今晚文档完整到哪一档？",
+      doc: "收到，今晚优先完整文档。同步：联调会压缩，上线风险上升。若仍按文档优先，我按此执行。",
+      no: "若文档为明早汇报，建议更熟全貌的同学主笔，我提供上线风险与节点，优先保周五交付。可以这样分工吗？",
+      compare: "两个选项：\nA 保上线：今晚核心版，完整版明早\nB 保文档：今晚完整版，上线风险上升\n你选哪个？",
+      after: "收到，按你说的核心版可以、完整版不用太早。\n\n我今晚交核心版；完整版明天中午前补。联调按原窗口推进。",
+    };
+    const JUDGE = {
+      ship: "按你的目标，今晚完整交两件是假选项。先拆核心版，逼出优先级。",
+      both: "两件都做可以，但必须分时交付，否则两头糊。",
+      doc: "文档优先就要把上线风险写清楚并得到确认。",
+      no: "拒绝要给替代路径，硬刚容易输。",
+      compare: "先别表态。用封闭选项让对方决策成本最低。",
+      after: "对方已接受核心版路径。冲突大半解除，按约定交付并留痕。",
+    };
+
+    function mageFace() {
+      return `<div class="mage sm"><svg><use href="#mage-face"/></svg></div>`;
+    }
+
+    function toast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.add("on");
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => t.classList.remove("on"), 1600);
+    }
+    function hint(s) { document.getElementById("flowHint").textContent = s; }
+
+    function go(view) {
+      S.view = view;
+      document.querySelectorAll(".view").forEach((v) => v.classList.remove("on"));
+      const el = document.getElementById("view-" + view);
+      if (el) el.classList.add("on");
+
+      const navMap = {
+        welcome: null, world: null, today: "today", rescue: "rescue",
+        analyzing: "rescue", intent: "rescue", workspace: "cases",
+        cases: "cases", person: "person", project: "project",
+        ideas: "ideas", settings: "settings", h5: null,
+      };
+      document.querySelectorAll(".nav .item, .nav .cta").forEach((b) => {
+        b.classList.toggle("on", b.getAttribute("data-go") === navMap[view]);
+      });
+      render();
+      document.getElementById("main").scrollTop = 0;
+    }
+
+    function ensureCase(p = {}) {
+      if (!S.case) {
+        S.case = {
+          title: "周五上线 vs 今晚完整文档",
+          goalKey: "ship",
+          status: "need_action",
+          version: 1,
+          updatedByReply: false,
+        };
+      }
+      Object.assign(S.case, p);
+    }
+
+    function renderWorld() {
+      const step = WORLD[S.worldStep];
+      if (!step) return;
+      document.getElementById("worldTitle").textContent = step.title;
+      document.getElementById("worldSub").textContent = step.sub;
+      document.getElementById("worldBubble").textContent = step.bubble;
+      document.querySelectorAll("#worldDots span").forEach((s, i) => {
+        s.className = i < S.worldStep ? "done" : i === S.worldStep ? "on" : "";
+      });
+      const box = document.getElementById("worldOpts");
+      box.className = step.multi ? "opt-multi" : "opt-grid";
+      box.innerHTML = step.opts.map((o) => {
+        let on = false;
+        if (step.multi) on = S.world.with.includes(o);
+        else on = S.world[step.key] === o;
+        return `<button type="button" class="opt${on ? " on" : ""}" data-val="${o}">${o}</button>`;
+      }).join("");
+      document.getElementById("btnWorldNext").textContent =
+        S.worldStep >= 2 ? "建好了，去办事" : "下一步";
+    }
+
+    function render() {
+      renderWorld();
+      renderToday();
+      renderCases();
+      renderWs();
+      document.getElementById("personCand").hidden = !S.personCand;
+      document.getElementById("pendingPill").hidden = S.pending < 1;
+      document.getElementById("localStatus").textContent =
+        S.case ? "● 本地 · 本轮最小出域" : "● 本地 · 未出域";
+      document.getElementById("meetingBlock").hidden = !S.hasMeeting;
+    }
+
+    function renderToday() {
+      const list = document.getElementById("attnList");
+      const empty = document.getElementById("attnEmpty");
+      const sub = document.getElementById("todaySub");
+      list.innerHTML = "";
+      if (!S.case || S.case.status === "done") {
+        empty.hidden = false;
+        empty.textContent = S.case?.status === "done"
+          ? "今天没有要你立刻动的事。"
+          : "还没有要你立刻动的事。丢一件破事给马哥吧。";
+        sub.textContent = "打开就知道最该动哪件。";
+        return;
+      }
+      empty.hidden = true;
+      const c = S.case;
+      let time = "现在", tc = "hot", desc = "复制话术并发给老板", act = "继续处理", g = "workspace";
+      if (c.status === "waiting") {
+        time = "等待中"; tc = ""; desc = "球在王明那边 · 回了就贴"; act = "查看";
+        sub.textContent = "有 1 件在等回复。";
+      } else if (c.status === "need_intent") {
+        desc = "还差确认目标"; g = "intent"; sub.textContent = "有一件还没走完。";
+      } else {
+        sub.textContent = "有 1 件需要你行动。";
+      }
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "attn-item";
+      btn.innerHTML = `<span class="t ${tc}">${time}</span>
+        <span><p class="title">${c.title}</p><p class="desc">${desc}</p></span>
+        <span class="btn sm primary">${act}</span>`;
+      btn.onclick = () => go(g);
+      list.appendChild(btn);
+    }
+
+    function renderCases() {
+      const box = document.getElementById("casesList");
+      if (!S.case) {
+        box.innerHTML = `<div class="empty">还没有事情。从救个急开始。</div>`;
+        return;
+      }
+      const st = S.case.status;
+      const pill = st === "waiting" ? "wait" : st === "done" ? "ok" : "hot";
+      const lab = st === "waiting" ? "等待回应" : st === "done" ? "已解决" : "需要你行动";
+      const next = st === "waiting" ? "贴对方回复" : st === "done" ? "可分享" : "复制并发出";
+      box.innerHTML = `<h2 style="margin:8px 0;color:var(--ink);font-size:12px">${st === "done" ? "最近结束" : st === "waiting" ? "等别人" : "需要你行动"}</h2>
+        <button type="button" class="list-row" id="caseRow">
+          <div><h4>${S.case.title}</h4><p>下一步：${next}</p></div>
+          <span class="pill ${pill}">${lab}</span>
+        </button>`;
+      document.getElementById("caseRow").onclick = () => {
+        if (st === "need_intent") go("intent");
+        else if (st === "analyzing") go("analyzing");
+        else go("workspace");
+      };
+    }
+
+    function renderWs() {
+      if (!S.case) return;
+      const c = S.case;
+      const gk = c.goalKey || "ship";
+      document.getElementById("goalText").textContent = GOALS[gk] || GOALS.ship;
+      document.getElementById("judgeText").textContent =
+        c.updatedByReply ? JUDGE.after : (JUDGE[gk] || JUDGE.ship);
+      document.getElementById("speechText").textContent =
+        c.updatedByReply ? SPEECH.after : (SPEECH[gk] || SPEECH.ship);
+      document.getElementById("changeBanner").classList.toggle("on", !!c.updatedByReply);
+      document.getElementById("verInfo").textContent = `建议 v${c.version} · ${(GOALS[gk] || "").slice(0, 10)}`;
+
+      const pill = document.getElementById("casePill");
+      const sticker = document.getElementById("caseSticker");
+      const sent = document.getElementById("btnSent");
+      if (c.status === "waiting") {
+        pill.textContent = "等待回应"; pill.className = "pill wait";
+        sticker.textContent = "等球";
+        sent.textContent = "仍在等待"; sent.disabled = true;
+      } else if (c.status === "done") {
+        pill.textContent = "已解决"; pill.className = "pill ok";
+        sticker.textContent = "收工";
+        sent.disabled = true;
+      } else {
+        pill.textContent = "需要你行动"; pill.className = "pill hot";
+        sticker.textContent = "处理中";
+        sent.textContent = "我发出去了"; sent.disabled = false;
+      }
+      document.getElementById("projNext").textContent =
+        c.status === "waiting" ? "等取舍" : c.status === "done" ? "已关闭" : "发方案";
+      document.getElementById("projPill").textContent =
+        c.status === "waiting" ? "等待中" : c.status === "done" ? "已解决" : "需要你行动";
+      document.getElementById("projPill").className =
+        "pill " + (c.status === "waiting" ? "wait" : c.status === "done" ? "ok" : "hot");
+
+      if (c.updatedByReply) {
+        document.getElementById("stepList").innerHTML =
+          "<li>今晚写出核心版并发送</li><li>更新承诺：完整版中午前</li><li>联调按计划推进</li>";
+      }
+    }
+
+    // —— events ——
+    document.getElementById("btnWelcome").onclick = () => {
+      hint("路径 D · 生存环境（可跳过）");
+      S.worldStep = 0;
+      go("world");
+    };
+
+    document.getElementById("worldOpts").onclick = (e) => {
+      const b = e.target.closest(".opt");
+      if (!b) return;
+      const step = WORLD[S.worldStep];
+      const val = b.getAttribute("data-val");
+      if (step.multi) {
+        const i = S.world.with.indexOf(val);
+        if (i >= 0) S.world.with.splice(i, 1);
+        else S.world.with.push(val);
+      } else {
+        S.world[step.key] = val;
+      }
+      renderWorld();
+    };
+
+    document.getElementById("btnWorldSkip").onclick = () => {
+      S.worldDone = false;
+      toast("跳过战场 · 随时可在设置补");
+      hint("路径 D · 救个急");
+      go("rescue");
+    };
+
+    document.getElementById("btnWorldNext").onclick = () => {
+      const step = WORLD[S.worldStep];
+      if (step.multi && !S.world.with.length) {
+        toast("至少点一个，或点跳过");
+        return;
+      }
+      if (!step.multi && !S.world[step.key]) {
+        toast("选一个，或点跳过");
+        return;
+      }
+      if (S.worldStep < 2) {
+        S.worldStep++;
+        renderWorld();
+      } else {
+        S.worldDone = true;
+        toast("战场建好了");
+        hint("路径 D · 救个急");
+        go("rescue");
+      }
+    };
+
+    document.querySelectorAll("[data-fill]").forEach((b) => {
+      b.onclick = () => { document.getElementById("rescueInput").value = b.getAttribute("data-fill"); };
+    });
+
+    document.getElementById("btnPasteChat").onclick = () => {
+      const box = document.getElementById("rescueMats");
+      box.hidden = false;
+      box.innerHTML = `<span class="mat">聊天 · 王明 11:42 <b>已读</b></span>
+        <span class="mat">识别说话人 <b>可改</b></span>`;
+      if (!document.getElementById("rescueInput").value.trim()) {
+        document.getElementById("rescueInput").value =
+          "周五要上线，但老板又让我今晚交一份完整文档。两头都像不能拖。\n\n【粘贴】王明 11:42：今晚把完整文档交一下，明早我要用。";
+      }
+      toast("聊天已挂上 · 仍在本地");
+    };
+
+    document.getElementById("btnAnalyze").onclick = () => {
+      if (!document.getElementById("rescueInput").value.trim()) {
+        document.getElementById("rescueInput").value =
+          "周五要上线，但老板又让我今晚交一份完整文档。";
+      }
+      ensureCase({ status: "analyzing", updatedByReply: false, version: 1 });
+      S.hasMeeting = true;
+      hint("路径 D · 拆局可见");
+      go("analyzing");
+      const steps = [...document.querySelectorAll("#analyzeSteps li")];
+      steps.forEach((li, i) => {
+        li.className = i < 2 ? "done" : i === 2 ? "now" : "";
+        li.querySelector(".tick").textContent = i < 2 ? "✓" : i === 2 ? "·" : "";
+      });
+      let i = 2;
+      clearInterval(window._an);
+      window._an = setInterval(() => {
+        if (i < steps.length) {
+          steps[i].className = "done";
+          steps[i].querySelector(".tick").textContent = "✓";
+          i++;
+          if (i < steps.length) {
+            steps[i].className = "now";
+            steps[i].querySelector(".tick").textContent = "·";
+          }
+        } else {
+          clearInterval(window._an);
+          ensureCase({ status: "need_intent" });
+          hint("路径 D · 事实 + 意图");
+          go("intent");
+        }
+      }, 400);
+    };
+
+    document.getElementById("intentList").onclick = (e) => {
+      const b = e.target.closest(".intent-opt");
+      if (!b) return;
+      document.querySelectorAll(".intent-opt").forEach((x) => x.classList.remove("on"));
+      b.classList.add("on");
+      ensureCase({ goalKey: b.getAttribute("data-goal") });
+    };
+
+    document.getElementById("btnToWs").onclick = () => {
+      const on = document.querySelector(".intent-opt.on");
+      ensureCase({
+        status: "need_action",
+        goalKey: on?.getAttribute("data-goal") || "ship",
+        version: 1,
+        updatedByReply: false,
+      });
+      hint("路径 D · 工作台 · 复制 → 发出去");
+      go("workspace");
+      toast("建议已按你的目标生成");
+    };
+
+    document.getElementById("btnCopy").onclick = () => {
+      navigator.clipboard?.writeText(document.getElementById("speechText").innerText).catch(() => {});
+      toast("抄走了");
+      hint("下一步：发出去后点「我发出去了」");
+    };
+
+    document.querySelectorAll("[data-rw]").forEach((b) => {
+      b.onclick = () => {
+        const m = {
+          short: "可以今晚切文档。同步：完整版会压联调到不足 2h。建议今晚核心版，明早补完整。你定优先？",
+          oral: "行，今晚我可以弄。完整做的话周五联调会紧。要不今晚先核心版，完整的我明早补？",
+          firm: "可以做文档，但两件不能同时保质。请明确：优先上线还是优先今晚完整文档？",
+          safe: "收到。建议今晚核心版 + 明早完整版，以降低上线风险。请确认优先级。",
+        };
+        document.getElementById("speechText").textContent = m[b.getAttribute("data-rw")];
+        toast("只改了话术");
+      };
+    });
+
+    document.getElementById("btnSent").onclick = () => {
+      if (!S.case || S.case.status !== "need_action") return;
+      ensureCase({ status: "waiting" });
+      render();
+      toast("好，进入「等他回」");
+      hint("路径 D · 底栏贴回复");
+    };
+
+    document.getElementById("btnDock").onclick = () => {
+      if (!S.case) return;
+      if (S.dockMode === "reply") {
+        if (!document.getElementById("dockInput").value.trim()) {
+          document.getElementById("dockInput").value = "核心版可以，完整版明早不用太早。";
+        }
+        ensureCase({
+          status: "need_action",
+          updatedByReply: true,
+          version: (S.case.version || 1) + 1,
+        });
+        document.getElementById("dockInput").value = "";
+        render();
+        toast("已按新回复更新");
+        hint("路径 D · 可结束并分享");
+      } else toast("已记下补充");
+    };
+
+    document.querySelectorAll(".dock-modes button").forEach((b) => {
+      b.onclick = () => {
+        document.querySelectorAll(".dock-modes button").forEach((x) => x.classList.remove("on"));
+        b.classList.add("on");
+        S.dockMode = b.getAttribute("data-mode");
+      };
+    });
+
+    function openShare() {
+      const pub = S.shareTier === "pub";
+      document.getElementById("shSit").textContent = pub
+        ? "上线窗口与临时完整文档撞车，两边都像不能拖。"
+        : "周五首页改版上线 vs 老板王明要今晚完整文档。";
+      document.getElementById("shThink").textContent =
+        "别默默两头扛。先拆交付物，逼决策人做取舍。";
+      document.getElementById("shSol").textContent =
+        "核心版今晚 + 完整版后补；同步联调损伤，请对方点优先级。";
+      document.getElementById("modalShare").classList.add("on");
+    }
+
+    document.getElementById("btnShare").onclick = openShare;
+    document.getElementById("btnShare2").onclick = openShare;
+    document.getElementById("shareClose").onclick = () => document.getElementById("modalShare").classList.remove("on");
+    document.getElementById("tierPub").onclick = () => {
+      S.shareTier = "pub";
+      document.getElementById("tierPub").classList.add("on");
+      document.getElementById("tierFriend").classList.remove("on");
+      openShare();
+    };
+    document.getElementById("tierFriend").onclick = () => {
+      S.shareTier = "friend";
+      document.getElementById("tierFriend").classList.add("on");
+      document.getElementById("tierPub").classList.remove("on");
+      openShare();
+    };
+    document.getElementById("shareCopy").onclick = () => {
+      const t = `【马哥的馊主意】\n情景：${document.getElementById("shSit").textContent}\n思路：${document.getElementById("shThink").textContent}\n解决方案：${document.getElementById("shSol").textContent}`;
+      navigator.clipboard?.writeText(t).catch(() => {});
+      toast("卡片已复制");
+      document.getElementById("modalShare").classList.remove("on");
+      hint("可演示 H5 落地（左下角）");
+    };
+
+    document.getElementById("btnEnd").onclick = () => {
+      document.getElementById("modalFeedback").classList.add("on");
+      hint("路径 D · 结果沉淀");
+    };
+    function closeFb(share) {
+      document.getElementById("modalFeedback").classList.remove("on");
+      ensureCase({ status: "done" });
+      S.personCand = true;
+      S.pending = 1;
+      render();
+      if (share) openShare();
+      else { toast("已结束"); go("today"); }
+    }
+    document.getElementById("fbDone").onclick = () => closeFb(true);
+    document.getElementById("fbSkip").onclick = () => closeFb(false);
+
+    document.querySelectorAll(".modal-box .opts").forEach((g) => {
+      g.onclick = (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        g.querySelectorAll("button").forEach((x) => x.classList.remove("on"));
+        b.classList.add("on");
+      };
+    });
+
+    document.getElementById("btnAcceptP").onclick = () => {
+      S.personCand = false;
+      S.pending = 0;
+      toast("已写入画像");
+      render();
+    };
+
+    document.getElementById("todayAsk").onclick = () => {
+      document.getElementById("rescueInput").value = document.getElementById("todayInput").value;
+      go("rescue");
+    };
+
+    document.getElementById("btnH5Try").onclick = () => {
+      S.worldStep = 0;
+      hint("H5 转化 · 环境设置");
+      go("world");
+    };
+    document.getElementById("btnH5Skip").onclick = () => {
+      hint("H5 转化 · 直接试水");
+      go("rescue");
+      toast("跳过设置 · 直接试水");
+    };
+
+    document.getElementById("ideaUse").onclick = () => {
+      if (S.case) { go("workspace"); toast("已挂方法参考"); }
+      else { document.getElementById("rescueInput").value = "两件都急，想用先逼取舍。"; go("rescue"); }
+    };
+
+    document.querySelectorAll("[data-go]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const g = el.getAttribute("data-go");
+        if (!g) return;
+        if ((g === "workspace" || g === "person" || g === "project") && !S.case) {
+          toast("还没有事情，先救个急");
+          go("rescue");
+          return;
+        }
+        go(g);
+      });
+    });
+
+    document.getElementById("demo").onclick = (e) => {
+      const b = e.target.closest("[data-demo]");
+      if (!b) return;
+      document.querySelectorAll("[data-demo]").forEach((x) => x.classList.remove("on"));
+      b.classList.add("on");
+      const d = b.getAttribute("data-demo");
+      if (d === "D") {
+        S.case = null; S.worldStep = 0; S.world = { who: null, where: null, with: [] };
+        S.worldDone = false; S.personCand = false; S.pending = 0; S.hasMeeting = false;
+        hint("路径 D · 从欢迎开始");
+        document.getElementById("demoNote").textContent = "欢迎→环境→救急→意图→工作台→发出去→贴回复→结束→分享";
+        go("welcome");
+      } else if (d === "B") {
+        ensureCase({ status: "need_action", goalKey: "ship", version: 1, updatedByReply: false });
+        S.hasMeeting = true;
+        hint("日常 · 今天");
+        document.getElementById("demoNote").textContent = "有上下文时打开今天，点进最要办的事。";
+        go("today");
+      } else if (d === "H5") {
+        hint("公开核 · 分享落地");
+        document.getElementById("demoNote").textContent = "看卡→按我的情况试→环境或跳过→试水";
+        go("h5");
+      } else {
+        document.getElementById("demoNote").textContent = "自由点导航。状态保留。";
+        hint("自由探索");
+      }
+    };
+
+    render();
+  </script>
+</body>
+</html>

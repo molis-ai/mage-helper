@@ -1,0 +1,815 @@
+use serde::{Deserialize, Serialize};
+
+/// Case lifecycle (aligned with PRODUCT_UX / IMPLEMENTATION_PLAN).
+///
+/// `draft → analyzing → need_input ⇄ analyzing → need_action → waiting ⇄ need_action → resolved | abandoned`
+/// `need_intent` is a UX sub-state of need_input (user must pick a goal).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaseStatus {
+    Draft,
+    Analyzing,
+    NeedInput,
+    NeedIntent,
+    NeedAction,
+    Waiting,
+    Resolved,
+    Abandoned,
+}
+
+impl CaseStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+            Self::Analyzing => "analyzing",
+            Self::NeedInput => "need_input",
+            Self::NeedIntent => "need_intent",
+            Self::NeedAction => "need_action",
+            Self::Waiting => "waiting",
+            Self::Resolved => "resolved",
+            Self::Abandoned => "abandoned",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Fact {
+    /// confirmed | guessed | missing
+    pub status: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Advice {
+    pub judge: String,
+    pub speech: String,
+    pub steps: Vec<String>,
+    pub branches: Vec<String>,
+    pub caution: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Material {
+    pub id: String,
+    /// chat | text | image | other
+    pub kind: String,
+    pub raw: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parsed: Option<String>,
+    #[serde(default = "default_true")]
+    pub local_only: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// 拖放/粘贴捕获阈值：多行≥12 字，单行≥48 字（与前端 captureMaterial 对齐）
+#[allow(dead_code)]
+pub fn should_capture_text(text: &str) -> bool {
+    let t = text.replace("\r\n", "\n").trim().to_string();
+    if t.is_empty() {
+        return false;
+    }
+    if t.contains('\n') {
+        return t.chars().count() >= 12;
+    }
+    t.chars().count() >= 48
+}
+
+/// 构造可写入 Case.materials 的捕获材料（shipped helper，供 FE 同源语义 + 测试）
+#[allow(dead_code)]
+pub fn material_from_capture(raw: &str, source: &str, id: &str) -> Material {
+    let kind = match source {
+        "file" => "file",
+        "drop" => "drop",
+        "paste" => "paste",
+        _ => "text",
+    };
+    Material {
+        id: id.to_string(),
+        kind: kind.into(),
+        raw: raw.replace("\r\n", "\n").trim().to_string(),
+        parsed: Some(format!("capture:{source}")),
+        local_only: true,
+    }
+}
+
+/// 工作台忙碌阶段文案（与前端 busyStage 对齐）
+#[allow(dead_code)]
+pub fn busy_stage_label(stage: &str) -> &'static str {
+    match stage {
+        "idle" | "" => "",
+        "loading" => "加载事情…",
+        "analyze" => "拆局中：穿透表面、对齐事实…",
+        "advice" => "给方案中：组织判断与可抄话术…",
+        "revise" => "根据对方回复重算方案…",
+        "rewrite" => "改写话术中…",
+        "enrich" => "从材料提炼人物/项目…",
+        "material" => "写入材料…",
+        "asset" => "更新人物/项目挂接…",
+        "delete" => "删除中…",
+        _ => "马哥处理中…",
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SpeechHistoryItem {
+    pub version: u32,
+    pub speech: String,
+    pub at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolveAnswers {
+    /// 用了吗
+    pub used: String,
+    /// 对方怎样
+    pub counterpart: String,
+    /// 管用·一般·翻车·没敢用
+    pub outcome: String,
+}
+
+/// Lightweight case row for person/project side panels.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CaseSummary {
+    pub id: String,
+    pub title: String,
+    pub status: CaseStatus,
+    pub goal: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Case {
+    pub id: String,
+    pub title: String,
+    pub status: CaseStatus,
+    #[serde(default)]
+    pub goal: String,
+    #[serde(default)]
+    pub goal_key: String,
+    #[serde(default)]
+    pub input: String,
+    #[serde(default)]
+    pub materials: Vec<Material>,
+    #[serde(default)]
+    pub facts: Vec<Fact>,
+    #[serde(default)]
+    pub intent_options: Vec<String>,
+    #[serde(default)]
+    pub needs_intent: bool,
+    #[serde(default)]
+    pub advice: Advice,
+    #[serde(default)]
+    pub speech_history: Vec<SpeechHistoryItem>,
+    #[serde(default)]
+    pub version: u32,
+    #[serde(default)]
+    pub person_ids: Vec<String>,
+    #[serde(default)]
+    pub project_ids: Vec<String>,
+    /// Candidate person names extracted at resolve; not written until user confirms.
+    #[serde(default)]
+    pub person_candidates: Vec<PersonCandidate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolve_answers: Option<ResolveAnswers>,
+    pub created_at: String,
+    pub updated_at: String,
+    /// Optional link to calendar event id
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calendar_event_id: Option<String>,
+    /// Pipeline feedback for UI: used LLM / offline fallback / error hint
+    #[serde(default)]
+    pub pipeline_note: String,
+    /// 用户对手头这件事的主观判断/需求（可手写，可被 LLM 建议后采纳）
+    #[serde(default)]
+    pub user_notes: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonCandidate {
+    pub name: String,
+    #[serde(default)]
+    pub role_hint: String,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TransitionError {
+    Invalid { from: CaseStatus, to: CaseStatus, reason: &'static str },
+}
+
+impl std::fmt::Display for TransitionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid { from, to, reason } => {
+                write!(f, "invalid transition {} → {}: {}", from.as_str(), to.as_str(), reason)
+            }
+        }
+    }
+}
+
+/// Allowed direct transitions. Higher-level ops call these.
+pub fn can_transition(from: CaseStatus, to: CaseStatus) -> bool {
+    use CaseStatus::*;
+    matches!(
+        (from, to),
+        (Draft, Analyzing)
+            | (Analyzing, NeedInput)
+            | (Analyzing, NeedIntent)
+            | (Analyzing, NeedAction)
+            | (NeedInput, Analyzing)
+            | (NeedIntent, Analyzing)
+            | (NeedIntent, NeedAction)
+            | (NeedInput, NeedAction)
+            | (NeedInput, NeedIntent)
+            | (NeedAction, Waiting)
+            | (Waiting, NeedAction)
+            | (NeedAction, Resolved)
+            | (Waiting, Resolved)
+            | (Draft, Abandoned)
+            | (NeedInput, Abandoned)
+            | (NeedIntent, Abandoned)
+            | (NeedAction, Abandoned)
+            | (Waiting, Abandoned)
+            // allow re-analyze from need_action
+            | (NeedAction, Analyzing)
+            | (Waiting, Analyzing)
+    )
+}
+
+pub fn transition(case: &mut Case, to: CaseStatus, now: &str) -> Result<(), TransitionError> {
+    if !can_transition(case.status, to) {
+        return Err(TransitionError::Invalid {
+            from: case.status,
+            to,
+            reason: "not in allowed graph",
+        });
+    }
+    case.status = to;
+    case.updated_at = now.to_string();
+    Ok(())
+}
+
+/// mark_sent: need_action → waiting
+pub fn mark_sent(case: &mut Case, now: &str) -> Result<(), TransitionError> {
+    if case.status != CaseStatus::NeedAction {
+        return Err(TransitionError::Invalid {
+            from: case.status,
+            to: CaseStatus::Waiting,
+            reason: "mark_sent requires need_action",
+        });
+    }
+    transition(case, CaseStatus::Waiting, now)
+}
+
+/// After paste reply: waiting → need_action, version++
+pub fn apply_reply_revision(
+    case: &mut Case,
+    new_advice: Advice,
+    now: &str,
+) -> Result<(), TransitionError> {
+    if case.status != CaseStatus::Waiting && case.status != CaseStatus::NeedAction {
+        return Err(TransitionError::Invalid {
+            from: case.status,
+            to: CaseStatus::NeedAction,
+            reason: "revise requires waiting or need_action",
+        });
+    }
+    if !case.advice.speech.is_empty() {
+        case.speech_history.push(SpeechHistoryItem {
+            version: case.version,
+            speech: case.advice.speech.clone(),
+            at: case.updated_at.clone(),
+        });
+    }
+    case.advice = new_advice;
+    case.version = case.version.saturating_add(1);
+    case.status = CaseStatus::NeedAction;
+    case.updated_at = now.to_string();
+    Ok(())
+}
+
+/// resolve: end case with ≤3 answers; attach person candidates (not yet written to roster)
+pub fn resolve_case(
+    case: &mut Case,
+    answers: ResolveAnswers,
+    candidates: Vec<PersonCandidate>,
+    now: &str,
+) -> Result<(), TransitionError> {
+    if !matches!(
+        case.status,
+        CaseStatus::NeedAction | CaseStatus::Waiting | CaseStatus::NeedInput | CaseStatus::NeedIntent
+    ) {
+        return Err(TransitionError::Invalid {
+            from: case.status,
+            to: CaseStatus::Resolved,
+            reason: "resolve requires an open case",
+        });
+    }
+    case.resolve_answers = Some(answers);
+    case.person_candidates = candidates;
+    case.status = CaseStatus::Resolved;
+    case.updated_at = now.to_string();
+    Ok(())
+}
+
+/// abandon open case
+pub fn abandon_case(case: &mut Case, now: &str) -> Result<(), TransitionError> {
+    if matches!(case.status, CaseStatus::Resolved | CaseStatus::Abandoned) {
+        return Err(TransitionError::Invalid {
+            from: case.status,
+            to: CaseStatus::Abandoned,
+            reason: "already closed",
+        });
+    }
+    if !can_transition(case.status, CaseStatus::Abandoned)
+        && !matches!(
+            case.status,
+            CaseStatus::Draft | CaseStatus::Analyzing | CaseStatus::NeedInput | CaseStatus::NeedIntent
+                | CaseStatus::NeedAction | CaseStatus::Waiting
+        )
+    {
+        return Err(TransitionError::Invalid {
+            from: case.status,
+            to: CaseStatus::Abandoned,
+            reason: "cannot abandon",
+        });
+    }
+    case.status = CaseStatus::Abandoned;
+    case.updated_at = now.to_string();
+    Ok(())
+}
+
+/// User edits goal without wiping advice history; may mark need re-advice via flag in caller.
+pub fn set_goal(case: &mut Case, goal: &str, now: &str) {
+    case.goal = goal.trim().to_string();
+    case.needs_intent = false;
+    if case.status == CaseStatus::NeedIntent {
+        case.status = CaseStatus::NeedAction;
+    }
+    case.updated_at = now.to_string();
+}
+
+/// Edit speech in place; push old to history if non-empty and different.
+pub fn edit_speech(case: &mut Case, speech: &str, now: &str) {
+    let s = speech.trim().to_string();
+    if s.is_empty() || s == case.advice.speech {
+        case.updated_at = now.to_string();
+        return;
+    }
+    if !case.advice.speech.is_empty() {
+        case.speech_history.push(SpeechHistoryItem {
+            version: case.version,
+            speech: case.advice.speech.clone(),
+            at: case.updated_at.clone(),
+        });
+        case.version = case.version.saturating_add(1);
+    }
+    case.advice.speech = s;
+    case.updated_at = now.to_string();
+}
+
+/// Restore a historical speech as current (version++).
+pub fn restore_speech_from_history(case: &mut Case, history_index: usize, now: &str) -> Result<(), String> {
+    let item = case
+        .speech_history
+        .get(history_index)
+        .ok_or_else(|| "history index out of range".to_string())?
+        .clone();
+    if !case.advice.speech.is_empty() {
+        case.speech_history.push(SpeechHistoryItem {
+            version: case.version,
+            speech: case.advice.speech.clone(),
+            at: case.updated_at.clone(),
+        });
+    }
+    case.advice.speech = item.speech;
+    case.version = case.version.saturating_add(1);
+    case.updated_at = now.to_string();
+    Ok(())
+}
+
+/// Update facts; if any missing remain → need_input, else can go need_action/need_intent.
+pub fn apply_fact_updates(case: &mut Case, facts: Vec<Fact>, now: &str) {
+    case.facts = facts;
+    let has_missing = case.facts.iter().any(|f| f.status == "missing");
+    if has_missing {
+        case.status = CaseStatus::NeedInput;
+    } else if case.needs_intent && case.goal.is_empty() {
+        case.status = CaseStatus::NeedIntent;
+    } else if !matches!(
+        case.status,
+        CaseStatus::Resolved | CaseStatus::Abandoned | CaseStatus::Waiting
+    ) {
+        case.status = CaseStatus::NeedAction;
+    }
+    case.updated_at = now.to_string();
+}
+
+pub fn add_material(case: &mut Case, material: Material, now: &str) {
+    case.materials.push(material);
+    case.updated_at = now.to_string();
+}
+
+/// Group cases for /cases list page.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CaseGroups {
+    pub need_action: Vec<Case>,
+    pub waiting: Vec<Case>,
+    pub need_input: Vec<Case>,
+    pub recently_resolved: Vec<Case>,
+    pub other: Vec<Case>,
+}
+
+pub fn group_cases(cases: &[Case], resolved_limit: usize) -> CaseGroups {
+    let mut g = CaseGroups::default();
+    let mut resolved: Vec<Case> = Vec::new();
+    for c in cases {
+        match c.status {
+            CaseStatus::NeedAction => g.need_action.push(c.clone()),
+            CaseStatus::Waiting => g.waiting.push(c.clone()),
+            CaseStatus::NeedInput | CaseStatus::NeedIntent | CaseStatus::Analyzing => {
+                g.need_input.push(c.clone())
+            }
+            CaseStatus::Resolved => resolved.push(c.clone()),
+            _ => g.other.push(c.clone()),
+        }
+    }
+    let sort_updated = |a: &Case, b: &Case| b.updated_at.cmp(&a.updated_at);
+    g.need_action.sort_by(sort_updated);
+    g.waiting.sort_by(sort_updated);
+    g.need_input.sort_by(sort_updated);
+    resolved.sort_by(sort_updated);
+    g.other.sort_by(sort_updated);
+    resolved.truncate(resolved_limit);
+    g.recently_resolved = resolved;
+    g
+}
+
+/// Dashboard bundle for 今天 page.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TodayDashboard {
+    pub action_queue: Vec<Case>,
+    pub waiting: Vec<Case>,
+    pub pending_person_cases: Vec<Case>,
+    pub idea_of_day: Option<crate::domain::Idea>,
+    /// 会前相关 Case（有 calendar_event_id）
+    #[serde(default)]
+    pub meeting_cases: Vec<Case>,
+    /// 开放项目上的风险角标（名字 + 风险条数）
+    #[serde(default)]
+    pub project_risk_hints: Vec<String>,
+}
+
+pub fn new_draft(id: &str, input: &str, now: &str) -> Case {
+    Case {
+        id: id.to_string(),
+        title: draft_title(input),
+        status: CaseStatus::Draft,
+        goal: String::new(),
+        goal_key: String::new(),
+        input: input.to_string(),
+        materials: Vec::new(),
+        facts: Vec::new(),
+        intent_options: Vec::new(),
+        needs_intent: false,
+        advice: Advice::default(),
+        speech_history: Vec::new(),
+        version: 1,
+        person_ids: Vec::new(),
+        project_ids: Vec::new(),
+        person_candidates: Vec::new(),
+        resolve_answers: None,
+        created_at: now.to_string(),
+        updated_at: now.to_string(),
+        calendar_event_id: None,
+        pipeline_note: String::new(),
+        user_notes: String::new(),
+    }
+}
+
+fn draft_title(input: &str) -> String {
+    let t = input.trim().replace('\n', " ");
+    if t.is_empty() {
+        return "未命名事情".into();
+    }
+    let mut chars = t.chars();
+    let head: String = chars.by_ref().take(24).collect();
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
+    }
+}
+
+/// Sort key for 「今天」queue: lower = more urgent.
+pub fn today_priority(status: CaseStatus) -> u8 {
+    match status {
+        CaseStatus::NeedAction => 0,
+        CaseStatus::NeedIntent | CaseStatus::NeedInput => 1,
+        CaseStatus::Analyzing => 2,
+        CaseStatus::Waiting => 3,
+        CaseStatus::Draft => 4,
+        CaseStatus::Resolved | CaseStatus::Abandoned => 99,
+    }
+}
+
+pub fn list_today_cases(cases: &[Case], max: usize) -> Vec<Case> {
+    let mut open: Vec<Case> = cases
+        .iter()
+        .filter(|c| today_priority(c.status) < 99)
+        .cloned()
+        .collect();
+    open.sort_by(|a, b| {
+        today_priority(a.status)
+            .cmp(&today_priority(b.status))
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+    });
+    open.truncate(max);
+    open
+}
+
+pub fn build_today_dashboard(
+    cases: &[Case],
+    ideas: &[crate::domain::Idea],
+    projects: &[crate::domain::Project],
+    action_max: usize,
+) -> TodayDashboard {
+    // Main queue: only things that need the user to act (not waiting-on-other)
+    let mut action_queue: Vec<Case> = cases
+        .iter()
+        .filter(|c| {
+            matches!(
+                c.status,
+                CaseStatus::NeedAction
+                    | CaseStatus::NeedIntent
+                    | CaseStatus::NeedInput
+                    | CaseStatus::Analyzing
+            )
+        })
+        .cloned()
+        .collect();
+    action_queue.sort_by(|a, b| {
+        today_priority(a.status)
+            .cmp(&today_priority(b.status))
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+    });
+    action_queue.truncate(action_max);
+
+    let mut waiting: Vec<Case> = cases
+        .iter()
+        .filter(|c| c.status == CaseStatus::Waiting)
+        .cloned()
+        .collect();
+    waiting.sort_by(|a, b| a.updated_at.cmp(&b.updated_at)); // older first = waited longer
+    waiting.truncate(5);
+
+    // Only cases that still have unapplied person candidates (apply removes them)
+    let pending_person_cases: Vec<Case> = cases
+        .iter()
+        .filter(|c| {
+            matches!(c.status, CaseStatus::Resolved | CaseStatus::NeedAction | CaseStatus::Waiting)
+                && !c.person_candidates.is_empty()
+        })
+        .cloned()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .take(5)
+        .collect();
+
+    let mut meeting_cases: Vec<Case> = cases
+        .iter()
+        .filter(|c| c.calendar_event_id.is_some() && today_priority(c.status) < 99)
+        .cloned()
+        .collect();
+    meeting_cases.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    meeting_cases.truncate(3);
+
+    let project_risk_hints: Vec<String> = projects
+        .iter()
+        .filter(|p| !p.risks.is_empty() || !p.blockers.is_empty())
+        .take(5)
+        .map(|p| {
+            format!(
+                "{} · {} 风险 / {} 卡点",
+                p.name,
+                p.risks.len(),
+                p.blockers.len()
+            )
+        })
+        .collect();
+
+    let idea_of_day = if ideas.is_empty() {
+        None
+    } else {
+        use chrono::Datelike;
+        let day = chrono::Utc::now().num_days_from_ce() as usize;
+        Some(ideas[day % ideas.len()].clone())
+    };
+
+    TodayDashboard {
+        action_queue,
+        waiting,
+        pending_person_cases,
+        idea_of_day,
+        meeting_cases,
+        project_risk_hints,
+    }
+}
+
+impl CaseSummary {
+    pub fn from_case(c: &Case) -> Self {
+        Self {
+            id: c.id.clone(),
+            title: c.title.clone(),
+            status: c.status,
+            goal: c.goal.clone(),
+            updated_at: c.updated_at.clone(),
+        }
+    }
+}
+
+/// Link person id onto case (idempotent).
+#[allow(dead_code)]
+pub fn link_person_id(case: &mut Case, person_id: &str, now: &str) {
+    if !case.person_ids.iter().any(|id| id == person_id) {
+        case.person_ids.push(person_id.to_string());
+    }
+    case.updated_at = now.to_string();
+}
+
+/// Link project id onto case (idempotent).
+#[allow(dead_code)]
+pub fn link_project_id(case: &mut Case, project_id: &str, now: &str) {
+    if !case.project_ids.iter().any(|id| id == project_id) {
+        case.project_ids.push(project_id.to_string());
+    }
+    case.updated_at = now.to_string();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capture_helpers_and_busy_labels() {
+        assert!(!should_capture_text("短"));
+        let long_line = "这是一段足够长的单行粘贴文本，用来模拟大块聊天或纪要导入捕获路径，再补几个字确保超过四十八个字符阈值。再多一点。";
+        assert!(
+            long_line.chars().count() >= 48,
+            "fixture too short: {}",
+            long_line.chars().count()
+        );
+        assert!(should_capture_text(long_line));
+        let multi = "第一行内容\n第二行也有内容足够";
+        assert!(multi.contains('\n') && multi.chars().count() >= 12);
+        assert!(should_capture_text(multi));
+        let m = material_from_capture("hello drop body text", "drop", "m1");
+        assert_eq!(m.kind, "drop");
+        assert_eq!(m.raw, "hello drop body text");
+        assert_eq!(m.parsed.as_deref(), Some("capture:drop"));
+        assert!(busy_stage_label("analyze").contains("拆局"));
+        assert!(busy_stage_label("advice").contains("方案"));
+        assert_eq!(busy_stage_label("idle"), "");
+    }
+
+    #[test]
+    fn mark_sent_then_reply_increments_version() {
+        let mut c = new_draft("c1", "老板要我周末加班", "t0");
+        c.status = CaseStatus::NeedAction;
+        c.advice.speech = "我先确认优先级再回复".into();
+        c.version = 1;
+        mark_sent(&mut c, "t1").unwrap();
+        assert_eq!(c.status, CaseStatus::Waiting);
+        apply_reply_revision(
+            &mut c,
+            Advice {
+                judge: "对方在加压".into(),
+                speech: "这周交付 A，周末加班需要换资源".into(),
+                steps: vec!["对齐范围".into()],
+                branches: vec![],
+                caution: "别硬顶".into(),
+            },
+            "t2",
+        )
+        .unwrap();
+        assert_eq!(c.status, CaseStatus::NeedAction);
+        assert_eq!(c.version, 2);
+        assert_eq!(c.speech_history.len(), 1);
+        assert_eq!(c.speech_history[0].speech, "我先确认优先级再回复");
+    }
+
+    #[test]
+    fn mark_sent_from_draft_fails() {
+        let mut c = new_draft("c1", "x", "t0");
+        assert!(mark_sent(&mut c, "t1").is_err());
+    }
+
+    #[test]
+    fn resolve_sets_candidates_without_person_ids() {
+        let mut c = new_draft("c1", "跟小王对齐需求", "t0");
+        c.status = CaseStatus::NeedAction;
+        resolve_case(
+            &mut c,
+            ResolveAnswers {
+                used: "用了".into(),
+                counterpart: "同意了".into(),
+                outcome: "管用".into(),
+            },
+            vec![PersonCandidate {
+                name: "小王".into(),
+                role_hint: "产品".into(),
+                note: "好说话".into(),
+            }],
+            "t1",
+        )
+        .unwrap();
+        assert_eq!(c.status, CaseStatus::Resolved);
+        assert_eq!(c.person_candidates.len(), 1);
+        assert!(c.person_ids.is_empty());
+    }
+
+    #[test]
+    fn today_queue_prefers_need_action() {
+        let mut a = new_draft("a", "a", "t1");
+        a.status = CaseStatus::Waiting;
+        let mut b = new_draft("b", "b", "t2");
+        b.status = CaseStatus::NeedAction;
+        let mut c = new_draft("c", "c", "t3");
+        c.status = CaseStatus::Resolved;
+        let q = list_today_cases(&[a, b, c], 3);
+        assert_eq!(q.len(), 2);
+        assert_eq!(q[0].id, "b");
+    }
+
+    #[test]
+    fn illegal_transition_rejected() {
+        let mut c = new_draft("c1", "x", "t0");
+        assert!(transition(&mut c, CaseStatus::Resolved, "t1").is_err());
+    }
+
+    #[test]
+    fn abandon_and_edit_speech_history() {
+        let mut c = new_draft("c1", "x", "t0");
+        c.status = CaseStatus::NeedAction;
+        c.advice.speech = "原话".into();
+        edit_speech(&mut c, "我改过的话", "t1");
+        assert_eq!(c.advice.speech, "我改过的话");
+        assert_eq!(c.speech_history.len(), 1);
+        restore_speech_from_history(&mut c, 0, "t2").unwrap();
+        assert_eq!(c.advice.speech, "原话");
+        abandon_case(&mut c, "t3").unwrap();
+        assert_eq!(c.status, CaseStatus::Abandoned);
+    }
+
+    #[test]
+    fn group_cases_splits_queues() {
+        let mut a = new_draft("a", "a", "t1");
+        a.status = CaseStatus::NeedAction;
+        let mut b = new_draft("b", "b", "t2");
+        b.status = CaseStatus::Waiting;
+        let mut c = new_draft("c", "c", "t3");
+        c.status = CaseStatus::Resolved;
+        let g = group_cases(&[a, b, c], 10);
+        assert_eq!(g.need_action.len(), 1);
+        assert_eq!(g.waiting.len(), 1);
+        assert_eq!(g.recently_resolved.len(), 1);
+    }
+
+    #[test]
+    fn fact_updates_drive_need_input() {
+        let mut c = new_draft("c1", "x", "t0");
+        c.status = CaseStatus::NeedAction;
+        apply_fact_updates(
+            &mut c,
+            vec![Fact {
+                status: "missing".into(),
+                text: "截止日期？".into(),
+            }],
+            "t1",
+        );
+        assert_eq!(c.status, CaseStatus::NeedInput);
+        apply_fact_updates(
+            &mut c,
+            vec![Fact {
+                status: "confirmed".into(),
+                text: "周五".into(),
+            }],
+            "t2",
+        );
+        assert_eq!(c.status, CaseStatus::NeedAction);
+    }
+}

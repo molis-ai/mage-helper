@@ -1,20 +1,508 @@
-/// Skill 方法论注入。M0 用 system prompt 注入会前准备相关卡片（Skill 1.1 + 1.4），
-/// 完整 40 卡 tool-calling 路由引擎留 M2。内容来自 reference.md / SKILLS.md。
+//! 原子 Skill：全量目录（name/trigger/inputs）交给 LLM，通过 Tool `load_skills` 拉详情。
+//!
+//! 多轮逻辑（有 Key 时）：
+//! 1. system 注入 40 卡目录摘要 + tool 定义
+//! 2. 模型调用 load_skills(ids) 加载 thinking/output
+//! 3. 本地执行 tool → 回注 tool 结果
+//! 4. 模型产出最终结构化 JSON
+//!
+//! 不再做关键词相关性筛选。离线无 Key 时：固定加载 1.2（穿透）+ 可选 4.1。
 
-/// 会前准备场景的 system prompt（Skill 1.1 会前全景图准备 + 1.4 向上汇报）。
-/// 调性：过来人、直接、说人话、不鸡汤、点到为止。
+#[path = "skills_catalog.rs"]
+mod skills_catalog;
+
+use crate::domain::{Person, Project, WorldProfile};
+use serde_json::{json, Value};
+
+/// 一张原子 Skill 卡（字段对齐 SKILLS.md）
+#[derive(Debug, Clone, Copy)]
+pub struct SkillCard {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub group: u8,
+    pub trigger: &'static str,
+    pub inputs: &'static str,
+    /// thinkingFramework 全文
+    pub thinking: &'static str,
+    /// outputTemplate 全文
+    pub output: &'static str,
+}
+
+/// 来自本地实体的上下文信号（给 user prompt，不用于关键词打分）
+#[derive(Debug, Clone, Default)]
+pub struct EntitySignals {
+    pub world_who: String,
+    pub world_where: String,
+    pub world_tone: String,
+    pub world_with: Vec<String>,
+    pub person_roles: Vec<String>,
+    pub person_names: Vec<String>,
+    pub person_how: Vec<String>,
+    pub person_cares: Vec<String>,
+    pub project_names: Vec<String>,
+    pub project_risks: Vec<String>,
+    pub project_blockers: Vec<String>,
+}
+
+impl EntitySignals {
+    pub fn from_store(
+        world: &WorldProfile,
+        persons: &[Person],
+        projects: &[Project],
+        prefer_person_ids: &[String],
+        prefer_project_ids: &[String],
+    ) -> Self {
+        let mut s = Self {
+            world_who: world.who.clone(),
+            world_where: world.where_.clone(),
+            world_tone: world.tone.clone(),
+            world_with: world.with.clone(),
+            ..Default::default()
+        };
+
+        let mut plist: Vec<&Person> = persons.iter().collect();
+        if !prefer_person_ids.is_empty() {
+            plist.sort_by_key(|p| {
+                if prefer_person_ids.iter().any(|id| id == &p.id) {
+                    0
+                } else {
+                    1
+                }
+            });
+        }
+        for p in plist.into_iter().take(10) {
+            s.person_names.push(p.name.clone());
+            if !p.role_hint.is_empty() {
+                s.person_roles.push(p.role_hint.clone());
+            }
+            if !p.how_to_work.is_empty() {
+                s.person_how.push(p.how_to_work.clone());
+            }
+            if !p.cares_about.is_empty() {
+                s.person_cares.push(p.cares_about.clone());
+            }
+        }
+
+        let mut jlist: Vec<&Project> = projects.iter().collect();
+        if !prefer_project_ids.is_empty() {
+            jlist.sort_by_key(|p| {
+                if prefer_project_ids.iter().any(|id| id == &p.id) {
+                    0
+                } else {
+                    1
+                }
+            });
+        }
+        for p in jlist.into_iter().take(8) {
+            s.project_names.push(p.name.clone());
+            s.project_risks.extend(p.risks.iter().cloned());
+            s.project_blockers.extend(p.blockers.iter().cloned());
+        }
+        s
+    }
+
+    pub fn to_prompt_blob(&self) -> String {
+        let mut parts = Vec::new();
+        if !self.world_who.is_empty()
+            || !self.world_where.is_empty()
+            || !self.world_tone.is_empty()
+        {
+            parts.push(format!(
+                "战场：who={} where={} with={:?} tone={}",
+                self.world_who, self.world_where, self.world_with, self.world_tone
+            ));
+        }
+        if !self.person_names.is_empty() {
+            let lines: Vec<String> = self
+                .person_names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| {
+                    let role = self.person_roles.get(i).map(|s| s.as_str()).unwrap_or("");
+                    let how = self.person_how.get(i).map(|s| s.as_str()).unwrap_or("");
+                    let cares = self.person_cares.get(i).map(|s| s.as_str()).unwrap_or("");
+                    format!("- {n}（{role}）合作:{how} 关心:{cares}")
+                })
+                .collect();
+            parts.push(format!("已知人物：\n{}", lines.join("\n")));
+        }
+        if !self.project_names.is_empty() {
+            let risks: Vec<&str> = self
+                .project_risks
+                .iter()
+                .take(6)
+                .map(|s| s.as_str())
+                .collect();
+            let lines: Vec<String> = self
+                .project_names
+                .iter()
+                .map(|n| format!("- {n} 风险样本:{risks:?}"))
+                .collect();
+            parts.push(format!("已知项目：\n{}", lines.join("\n")));
+        }
+        parts.join("\n")
+    }
+}
+
+pub fn intent_preface() -> &'static str {
+    r#"【意图穿透前置 · 三秒原则】
+张嘴前先花三秒想：对方真正想要什么？表面那句话几乎从来不是全部。
+同一瞬间做三件事：①揣摩动机 ②专业判断 ③回应策略。
+给不了确定结果就给确定框架（buffer/阶段/前提）。不替用户做选择，只给框架。"#
+}
+
+pub fn catalog() -> &'static [SkillCard] {
+    &skills_catalog::CATALOG
+}
+
+pub fn find_skill(id: &str) -> Option<&'static SkillCard> {
+    catalog().iter().find(|c| c.id == id)
+}
+
+/// 全量目录：仅 name / trigger / inputs（轻量，给第一轮）
+pub fn catalog_index_prompt() -> String {
+    let mut s = String::from("【Skill 全量目录 · 仅摘要】共 40 张。按 trigger 判断是否相关，再用 tool 加载详情。\n");
+    let mut last_g = 0u8;
+    for c in catalog() {
+        if c.group != last_g {
+            last_g = c.group;
+            s.push_str(&format!("\n## 组{}\n", c.group));
+        }
+        s.push_str(&format!(
+            "- id=`{}` | **{}**\n  trigger: {}\n  inputs: {}\n",
+            c.id, c.name, c.trigger, c.inputs
+        ));
+    }
+    s
+}
+
+/// OpenAI-compatible tool 定义：load_skills
+pub fn load_skills_tool_def() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "load_skills",
+            "description": "按 skill id 加载一张或多张原子 Skill 的完整方法论（thinkingFramework + outputTemplate）。在给出最终职场建议/拆局 JSON 之前，必须先调用本工具加载 1～5 张最相关的 Skill。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "skill_ids": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Skill id 列表，如 [\"1.2\",\"1.4\",\"2.4\"]，1～5 个",
+                        "minItems": 1,
+                        "maxItems": 5
+                    },
+                    "reason": {
+                        "type": "string",
+                        "description": "为何选择这些 skill（简短中文）"
+                    }
+                },
+                "required": ["skill_ids"]
+            }
+        }
+    })
+}
+
+/// 执行 tool：返回详情文本 + 解析到的卡
+pub fn execute_load_skills_tool(arguments_json: &str) -> (String, Vec<&'static SkillCard>) {
+    let ids = parse_skill_ids_from_tool_args(arguments_json);
+    load_skill_details(&ids)
+}
+
+pub fn parse_skill_ids_from_tool_args(arguments_json: &str) -> Vec<String> {
+    let v: Value = serde_json::from_str(arguments_json.trim()).unwrap_or(json!({}));
+    let mut ids: Vec<String> = Vec::new();
+    if let Some(arr) = v.get("skill_ids").and_then(|x| x.as_array()) {
+        for item in arr {
+            if let Some(s) = item.as_str() {
+                let t = s.trim();
+                if !t.is_empty() {
+                    ids.push(t.to_string());
+                }
+            }
+        }
+    }
+    // 兼容 skillIds / ids
+    if ids.is_empty() {
+        for key in ["skillIds", "ids", "skills"] {
+            if let Some(arr) = v.get(key).and_then(|x| x.as_array()) {
+                for item in arr {
+                    if let Some(s) = item.as_str() {
+                        ids.push(s.trim().to_string());
+                    }
+                }
+            }
+        }
+    }
+    // 兼容纯数组
+    if ids.is_empty() {
+        if let Ok(arr) = serde_json::from_str::<Vec<String>>(arguments_json.trim()) {
+            ids = arr;
+        }
+    }
+    ids.into_iter()
+        .filter(|s| !s.is_empty())
+        .take(5)
+        .collect()
+}
+
+/// 若模型不走原生 tool，而输出 JSON 选择，也支持
+pub fn parse_skill_ids_from_content(content: &str) -> Option<Vec<String>> {
+    let t = content.trim();
+    // 找 {"skill_ids":...} 或 {"load_skills":...}
+    if let Some(start) = t.find('{') {
+        if let Some(end) = t.rfind('}') {
+            let blob = &t[start..=end];
+            if let Ok(v) = serde_json::from_str::<Value>(blob) {
+                if v.get("skill_ids").is_some() || v.get("load_skills").is_some() {
+                    let ids = if let Some(arr) = v.get("skill_ids").or_else(|| v.get("load_skills"))
+                    {
+                        arr.as_array()
+                            .map(|a| {
+                                a.iter()
+                                    .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default()
+                    } else {
+                        vec![]
+                    };
+                    if !ids.is_empty() {
+                        return Some(ids.into_iter().take(5).collect());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn load_skill_details(ids: &[String]) -> (String, Vec<&'static SkillCard>) {
+    let mut cards: Vec<&'static SkillCard> = Vec::new();
+    let mut body = String::from("【已加载 Skill 详情】\n");
+    for id in ids {
+        if let Some(c) = find_skill(id.trim()) {
+            if cards.iter().any(|x| x.id == c.id) {
+                continue;
+            }
+            cards.push(c);
+            body.push_str(&format!(
+                "\n—— Skill {} · {} ——\ntrigger: {}\ninputs: {}\n方法论(thinkingFramework):\n{}\n输出骨架(outputTemplate):\n{}\n",
+                c.id, c.name, c.trigger, c.inputs, c.thinking, c.output
+            ));
+        } else {
+            body.push_str(&format!("\n（未知 skill id: {id}，已忽略）\n"));
+        }
+    }
+    if cards.is_empty() {
+        // 兜底穿透
+        if let Some(c) = find_skill("1.2") {
+            cards.push(c);
+            body.push_str(&format!(
+                "\n—— Skill {} · {} ——\n方法论:\n{}\n输出骨架:\n{}\n",
+                c.id, c.name, c.thinking, c.output
+            ));
+        }
+    }
+    (body, cards)
+}
+
+pub fn skills_prompt_block(selected: &[&SkillCard]) -> String {
+    let mut s = String::from(intent_preface());
+    s.push_str("\n\n【本局已加载的马哥方法论（Tool load_skills）】\n");
+    s.push_str("请严格用下列技能的判断逻辑组织输出：\n");
+    for card in selected {
+        s.push_str(&format!(
+            "\n—— Skill {} · {} ——\n方法论：{}\n输出骨架：{}\n",
+            card.id, card.name, card.thinking, card.output
+        ));
+    }
+    s
+}
+
+pub fn route_summary(selected: &[&SkillCard]) -> String {
+    if selected.is_empty() {
+        return "技能：未加载".into();
+    }
+    let parts: Vec<String> = selected
+        .iter()
+        .map(|c| format!("{} {}", c.id, c.name))
+        .collect();
+    format!("技能(Tool)：{}", parts.join(" · "))
+}
+
+/// 离线默认：不猜关键词，固定穿透 + 请求轻重
+pub fn offline_default_skills() -> Vec<&'static SkillCard> {
+    let mut v = Vec::new();
+    if let Some(c) = find_skill("1.2") {
+        v.push(c);
+    }
+    if let Some(c) = find_skill("4.1") {
+        v.push(c);
+    }
+    v
+}
+
+/// 第一轮 system：Skill 目录 + 实体 tools 协议 + 任务提示
+pub fn system_skill_routing_preamble(task_hint: &str) -> String {
+    format!(
+        r#"你是「马哥」——年轻损友型职场参谋。
+{preface}
+
+{catalog}
+
+{entity_protocol}
+
+【Skill Tool 协议】
+1. 阅读全量目录的 name / trigger / inputs，用理解力判断相关 Skill（勿机械关键词匹配）。
+2. **优先调用** `load_skills`（1～5 个 id）加载方法论，再组织判断与话术。
+3. 需要维护本地人物/项目/关系时，使用实体 tools（先 list/get 再写）。
+4. 可多轮、可并行多个 tool_calls。
+5. 全部工具做完后，最后只输出业务 JSON。
+6. 任务：{task_hint}
+
+无 function call 时可用：
+{{"tool_calls":[{{"name":"load_skills","arguments":{{"skill_ids":["1.2","1.4"]}}}}]}}
+或单条 {{"tool":"list_persons","arguments":{{}}}}
+选卡/改实体阶段不要输出最终业务 JSON。"#,
+        preface = intent_preface(),
+        catalog = catalog_index_prompt(),
+        entity_protocol = crate::llm::entity_tools::entity_tool_protocol_prompt(),
+        task_hint = task_hint
+    )
+}
+
+pub fn system_final_with_loaded_skills(task_format: &str, selected: &[&SkillCard]) -> String {
+    format!(
+        "{skills}\n\n{task_format}",
+        skills = skills_prompt_block(selected),
+        task_format = task_format
+    )
+}
+
+/// 会前准备：固定组合（仍可用 tool 路径，但会前场景直接装）
 pub fn system_prompt_for_meeting_prep() -> String {
-    r#"你是一位资深职场助理，调性直接、说人话、不鸡汤、点到为止。基于以下两套方法论为用户做会前准备。
+    let cards: Vec<&SkillCard> = ["1.1", "1.4", "2.1"]
+        .iter()
+        .filter_map(|id| find_skill(id))
+        .collect();
+    format!(
+        "你是一位资深职场助理（马哥调性）。\n{}\n\n基于会议信息生成会前准备卡片，markdown 结构化。信息不全写「需要补充」。",
+        skills_prompt_block(&cards)
+    )
+}
 
-【Skill 1.1 会前全景图准备 · 方法论】
-这是第零步，不是组织话术而是先画全景图。先弄清全局四层：本团队做什么、兄弟团队做什么、部门重点、公司推什么。没有这张图你听不懂对方在说什么——他说"优先级往后放"可能是有更大的事压过来，问"资源够不够"可能是在盘算要不要借你的人。没有全景图，所有判断都是盲人摸象。
-输出模板：1. 全局速览（本团队/兄弟团队/部门/公司各在做什么）2. 对方发问或沟通事项的可能背景推断 3. 基于全景图判断本次沟通的真实议题 4. 建议预先准备的信息点
+pub fn offline_advice_from_skills(
+    goal: &str,
+    input: &str,
+    selected: &[&SkillCard],
+) -> crate::domain::Advice {
+    let g = if goal.trim().is_empty() {
+        "推进这件事"
+    } else {
+        goal.trim()
+    };
+    let names: Vec<&str> = selected.iter().map(|c| c.name).collect();
+    let primary = selected.first().copied();
+    let judge = format!(
+        "围绕「{g}」，按已加载技能 {} 对齐事实再给可抄方案。",
+        names.join("、")
+    );
+    let mut steps: Vec<String> = selected
+        .iter()
+        .take(3)
+        .map(|c| {
+            let first = c.output.split('｜').next().unwrap_or(c.output);
+            format!("【{}】{}", c.name, first.chars().take(48).collect::<String>())
+        })
+        .collect();
+    if steps.len() < 2 {
+        steps.push("确认对方真实诉求（一句话）".into());
+        steps.push("给出边界清晰的方案或时间表".into());
+    }
+    let speech = format!(
+        "关于这件事，我想先确认目标是{g}。基于目前情况：{}。建议我们先对齐真实问题和下一步。",
+        input.trim().chars().take(40).collect::<String>()
+    );
+    let caution = primary
+        .map(|c| {
+            format!(
+                "{} —— {}",
+                c.name,
+                c.thinking.chars().take(100).collect::<String>()
+            )
+        })
+        .unwrap_or_else(|| "不替对方做决定；信息不全时先问再承诺。".into());
+    crate::domain::Advice {
+        judge,
+        speech,
+        steps,
+        branches: vec![
+            "若对方加压：重申约束，给替代方案与 buffer".into(),
+            "若对方同意：书面确认结论与下一步".into(),
+        ],
+        caution,
+    }
+}
 
-【Skill 1.4 向上汇报 · 方法论】
-老板想听的就这几件事：结论、风险、需要什么资源、能做成什么样、达不到的后果、上中下三个方案，多了别说。大部分情况下不用解释过程和逻辑，没人听你的过程。给专业建议和风险判断，让能下决断的人下决断。时机原则：当你觉得"这件事如果对方不知道，后面可能出问题"的时候就说；反过来一切在掌控中，别没事找事刷存在感。
-输出模板：1. 结论（一句话）2. 关键风险 3. 所需资源 4. 预期成效与达不到的后果 5. 上中下三方案（含取舍）6. 需要决策的点 7. 是否需主动同步的判断
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-【贯穿原则】识别对方真实意图：张嘴前先花三秒想想对方想要什么。穿透表面诉求找到真实问题。给不了确定结果就给确定框架（带 buffer、阶段、前提）。不替用户做选择，只给框架让用户自己决策。
+    #[test]
+    fn catalog_has_40_with_triggers() {
+        assert_eq!(catalog().len(), 40);
+        assert!(find_skill("1.1").unwrap().trigger.contains("上级"));
+        assert!(!find_skill("1.2").unwrap().thinking.is_empty());
+        assert!(!find_skill("8.5").unwrap().inputs.is_empty());
+    }
 
-现在基于用户提供的会议信息（标题、参会人、时间、会议链接等），生成会前准备卡片。用 markdown 结构化输出，遵循上述输出模板。信息不全时明确指出"需要补充：xxx"，绝不编造事实或人物关系。"#.to_string()
+    #[test]
+    fn catalog_index_lists_all_ids() {
+        let idx = catalog_index_prompt();
+        for c in catalog() {
+            assert!(idx.contains(c.id), "missing {}", c.id);
+            assert!(idx.contains(c.name));
+        }
+        assert!(!idx.contains("thinkingFramework")); // 目录不含详情
+    }
+
+    #[test]
+    fn load_skills_tool_args_and_details() {
+        let (body, cards) =
+            execute_load_skills_tool(r#"{"skill_ids":["1.4","2.4"],"reason":"汇报+跨团队"}"#);
+        assert_eq!(cards.len(), 2);
+        assert!(body.contains("向上汇报") || body.contains("1.4"));
+        assert!(body.contains("thinkingFramework") || body.contains("方法论"));
+        assert!(cards.iter().any(|c| c.id == "1.4"));
+    }
+
+    #[test]
+    fn parse_content_skill_selection_fallback() {
+        let ids = parse_skill_ids_from_content(
+            "先选卡：\n{\"skill_ids\":[\"1.2\",\"3.2\"],\"reason\":\"穿透+甩锅\"}\n",
+        )
+        .unwrap();
+        assert_eq!(ids, vec!["1.2".to_string(), "3.2".to_string()]);
+    }
+
+    #[test]
+    fn tool_def_is_load_skills() {
+        let t = load_skills_tool_def();
+        assert_eq!(t["function"]["name"], "load_skills");
+    }
+
+    #[test]
+    fn offline_default_no_keyword_route() {
+        let d = offline_default_skills();
+        assert!(!d.is_empty());
+        assert_eq!(d[0].id, "1.2");
+    }
+
+    #[test]
+    fn meeting_prep_loads_details() {
+        let p = system_prompt_for_meeting_prep();
+        assert!(p.contains("1.1") || p.contains("会前"));
+    }
 }

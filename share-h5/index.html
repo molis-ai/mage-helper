@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>马哥的馊主意 · 分享卡</title>
+    <style>
+      :root {
+        --cream: #fff8ec;
+        --ink: #1c1410;
+        --muted: #7a6a58;
+        --hi: #ffc933;
+        --hi2: #ffb020;
+        --coral: #ff6b4a;
+        --line2: #e5d0a8;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
+        color: var(--ink);
+        min-height: 100vh;
+        padding: 20px 16px 48px;
+        background:
+          radial-gradient(ellipse 80% 50% at 10% 0%, #ffe08a55, transparent),
+          radial-gradient(ellipse 60% 40% at 100% 100%, #ff6b4a22, transparent),
+          #1a120c;
+      }
+      @keyframes float-in {
+        from { opacity: 0; transform: scale(0.94) translateY(10px); }
+        to { opacity: 1; transform: none; }
+      }
+      @keyframes bob {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-3px); }
+      }
+      .wrap { max-width: 400px; margin: 0 auto; animation: float-in 0.4s cubic-bezier(0.22,1,0.36,1); }
+      .head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; color: #fff8ec; }
+      .mage {
+        width: 56px; height: 56px; border-radius: 50%;
+        background: #fff8e8;
+        border: 2.5px solid var(--ink);
+        overflow: hidden;
+        box-shadow: 3px 3px 0 rgba(0,0,0,.25);
+        animation: bob 1.8s ease-in-out infinite;
+        flex-shrink: 0;
+      }
+      .mage img { width: 100%; height: 100%; object-fit: cover; object-position: center 18%; display: block; }
+      h1 { font-size: 18px; margin: 0; font-weight: 800; letter-spacing: -0.02em; }
+      .sub { color: #c4b09a; font-size: 12.5px; margin: 2px 0 0; font-weight: 600; }
+      .card {
+        background: var(--cream);
+        border: 3px solid var(--ink);
+        border-radius: 18px;
+        padding: 18px 16px;
+        box-shadow: 6px 6px 0 rgba(0,0,0,.35);
+        margin-bottom: 14px;
+      }
+      .card h2 {
+        font-size: 10.5px; font-weight: 900; letter-spacing: 0.1em;
+        color: var(--hi2); margin: 12px 0 4px;
+      }
+      .card h2:first-of-type { margin-top: 0; }
+      .card p { margin: 0; white-space: pre-wrap; line-height: 1.55; font-size: 14.5px; font-weight: 650; }
+      .cta {
+        background: var(--cream);
+        border: 3px solid var(--ink);
+        border-radius: 16px;
+        padding: 16px;
+        margin-bottom: 12px;
+        box-shadow: 4px 4px 0 rgba(0,0,0,.25);
+      }
+      .cta h3 { margin: 0 0 6px; font-size: 16px; font-weight: 800; }
+      .cta p { margin: 0 0 12px; color: var(--muted); font-size: 13.5px; font-weight: 600; }
+      .btn {
+        display: block; width: 100%; text-align: center; text-decoration: none;
+        background: linear-gradient(180deg, #ffd24a, var(--hi));
+        color: var(--ink); font-weight: 800; border: 2px solid var(--ink);
+        border-radius: 12px; padding: 12px; font-size: 15px; cursor: pointer;
+        margin-bottom: 8px; box-shadow: 2px 2px 0 #c98a10;
+        transition: transform .08s, box-shadow .08s;
+      }
+      .btn:active { transform: translateY(1px); box-shadow: 0 0 0; }
+      .btn.secondary {
+        background: #fff; box-shadow: 2px 2px 0 rgba(28,20,16,.12);
+      }
+      .guide {
+        font-size: 12.5px; color: #c4b09a; line-height: 1.55;
+        padding: 0 4px; font-weight: 600;
+      }
+      .guide strong { color: #fff8ec; }
+      .steps { margin: 8px 0 0; padding-left: 18px; color: var(--ink); }
+      .sticker {
+        display: inline-block; padding: 2px 8px; border-radius: 6px;
+        font-size: 11px; font-weight: 800; border: 1.5px dashed var(--ink);
+        transform: rotate(-3deg); background: #fff3c4; margin-left: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="head">
+        <div class="mage" aria-hidden="true">
+          <img src="avatars/mage-5.jpg" alt="马哥" width="56" height="56" />
+        </div>
+        <div>
+          <h1>马哥的馊主意 <span class="sticker">战报</span></h1>
+          <p class="sub">少绕弯，少背锅 · 情景·思路·方案</p>
+        </div>
+      </header>
+
+      <article class="card" id="card" data-testid="share-card">
+        <h2>情景</h2>
+        <p id="sit" data-testid="share-sit">某同事在节点前加压催进度，需要稳住节奏并给出可交付排期。</p>
+        <h2>思路</h2>
+        <p id="think" data-testid="share-think">先对齐真实诉求（要的是确定性还是施压姿态），再给边界清晰的里程碑，不硬顶、不空口承诺。</p>
+        <h2>方案</h2>
+        <p id="sol" data-testid="share-sol">话术：先确认本周必须交付的范围，给出可验收的一版时间表，并约定同步点。
+步骤：确认诉求 → 给边界方案 → 约下次同步。</p>
+      </article>
+
+      <section class="cta">
+        <h3>按我的情况试</h3>
+        <p>这张卡只是战报样例。你的破事在桌面 App 里办，默认私密。</p>
+        <a class="btn" id="tryDeep" href="mage-helper://rescue">打开桌面 · 救个急</a>
+        <button type="button" class="btn secondary" id="skipGuide">先看设置引导（可跳）</button>
+      </section>
+
+      <section class="cta" id="guideBox" hidden>
+        <h3>桌面怎么用（30 秒）</h3>
+        <ol class="steps">
+          <li><strong>打开「马哥的馊主意」</strong>桌面 App</li>
+          <li>可跳过战场三问，直接<strong>救个急</strong></li>
+          <li>粘贴聊天 → 复制话术 → 发出去 → 贴回复继续</li>
+          <li>想更聪明：设置里粘贴你自己的 API Key（BYOK）</li>
+        </ol>
+        <p class="guide" style="margin-top:12px;color:var(--muted)">
+          若深链打不开，说明尚未安装桌面端。安装后从「救个急」入口试水即可。
+        </p>
+        <button type="button" class="btn" id="hideGuide">知道了</button>
+      </section>
+
+      <p class="guide">
+        默认强脱敏：分享出去的是方法，不是你的同事真名和项目暗号。
+      </p>
+    </div>
+    <script>
+      (function () {
+        function b64urlDecode(s) {
+          try {
+            s = s.replace(/-/g, '+').replace(/_/g, '/');
+            while (s.length % 4) s += '=';
+            return decodeURIComponent(escape(atob(s)));
+          } catch (e) { return null; }
+        }
+        var params = new URLSearchParams(location.search);
+        var raw = params.get('s') || params.get('payload');
+        if (raw) {
+          var json = null;
+          try { json = JSON.parse(raw); } catch (e) {}
+          if (!json) {
+            var decoded = b64urlDecode(raw);
+            if (decoded) { try { json = JSON.parse(decoded); } catch (e) {} }
+          }
+          if (json) {
+            if (json.sit) document.getElementById('sit').textContent = json.sit;
+            if (json.think) document.getElementById('think').textContent = json.think;
+            if (json.sol) document.getElementById('sol').textContent = json.sol;
+          }
+        }
+        document.getElementById('skipGuide').addEventListener('click', function () {
+          document.getElementById('guideBox').hidden = false;
+        });
+        document.getElementById('hideGuide').addEventListener('click', function () {
+          document.getElementById('guideBox').hidden = true;
+        });
+      })();
+    </script>
+  </body>
+</html>

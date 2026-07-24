@@ -22,3 +22,11 @@ Thumbs.db
 **/node_modules/
 **/dist/
 **/dist-ssr/
+
+# Release artifacts (binaries)
+releases/
+*.dmg
+*.dmg.zip
+
+# Stray source images in repo root (processed versions live in app/public/avatars/)
+/头像*

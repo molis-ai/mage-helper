@@ -243,10 +243,11 @@
 
 ## 10. 下一跳（文档完成后）
 
-1. ~~按本文改写 `PRODUCT_UX.md`~~ → 已完成见 [PRODUCT_UX.md](./PRODUCT_UX.md) v2  
-2. 重做高保真 / 可点原型（暖亮 + 马哥头像位 + 双核路径 D）  
-3. 马哥漫画头像与贴纸 moodboard  
-4. 技术拆分：桌面闭环 / 分享卡渲染 / H5 落地  
+1. ~~按本文改写 `PRODUCT_UX.md`~~ → [PRODUCT_UX.md](./PRODUCT_UX.md) v2  
+2. ~~重做路径 D 原型~~ → [hifi/](./hifi/)  
+3. ~~技术拆分~~ → [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md)  
+4. 马哥漫画头像与贴纸 moodboard（可与开发并行）  
+5. 执行 PR1 起：应用壳与路由 → 竖切路径 D  
 
 ---
 

@@ -1,126 +1,452 @@
-import { useEffect, useState } from 'react';
-import { CalendarEvent, getUpcomingEvents, listProviders, ProviderInfo } from './lib/ipc';
-import { MeetingPrepCard } from './components/MeetingPrepCard';
-import { Chat } from './components/Chat';
-import { Settings } from './components/Settings';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  addCaseMaterial,
+  getCase,
+  getStoredModel,
+  getStoredProvider,
+  getWorld,
+  listProviders,
+  ocrImageToCase,
+  setStoredModel,
+  setStoredProvider,
+  type ProviderInfo,
+  type WorldProfile,
+} from './lib/ipc';
+import type { Route } from './lib/types';
+import {
+  dispositionForCapture,
+  extractTextFromDataTransfer,
+  shouldCaptureText,
+} from './lib/captureMaterial';
+import { Onboarding } from './pages/Onboarding';
+import { Today } from './pages/Today';
+import { Rescue } from './pages/Rescue';
+import { CaseWorkbench } from './pages/CaseWorkbench';
+import { Cases } from './pages/Cases';
+import { People } from './pages/People';
+import { Projects } from './pages/Projects';
+import { Ideas } from './pages/Ideas';
+import { SettingsPage } from './pages/SettingsPage';
+import { IdealMagePage } from './pages/IdealMagePage';
+import { MageAvatar } from './components/MageAvatar';
+import { CommandPalette } from './components/CommandPalette';
 import './App.css';
 
-const ACTIVE_PROVIDER_KEY = 'workplace-assistant.active-provider';
-const ACTIVE_MODEL_KEY = 'workplace-assistant.active-model';
+const NAV_MAIN: { id: string; label: string; route: Route }[] = [
+  { id: 'today', label: '今天', route: { name: 'today' } },
+  { id: 'cases', label: '事情', route: { name: 'cases' } },
+  { id: 'people', label: '人物', route: { name: 'people' } },
+  { id: 'projects', label: '项目', route: { name: 'projects' } },
+  { id: 'ideas', label: '主意库', route: { name: 'ideas' } },
+  { id: 'idealMage', label: '你心目中的马哥', route: { name: 'idealMage' } },
+];
+
+/** 仅在页面身份变化时 remount，避免连点「今天」或列表↔详情误刷整页导致「点了没反应」。 */
+function routeContentKey(route: Route): string {
+  switch (route.name) {
+    case 'case':
+      return `case:${route.id}`;
+    case 'peopleDetail':
+      return `people:${route.id}:${route.fromCaseId || ''}`;
+    case 'projectsDetail':
+      return `projects:${route.id}:${route.fromCaseId || ''}`;
+    case 'ideasDetail':
+      return `ideas:${route.id}`;
+    case 'rescue':
+      return `rescue:${route.prefill || ''}`;
+    default:
+      return route.name;
+  }
+}
+
+function isEditableTarget(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false;
+  if (t.isContentEditable) return true;
+  const tag = t.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return !!t.closest('input, textarea, select, [contenteditable="true"]');
+}
 
 function App() {
+  const [ready, setReady] = useState(false);
+  const [world, setWorld] = useState<WorldProfile | null>(null);
+  const [route, setRoute] = useState<Route>({ name: 'today' });
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
-  const [activeProvider, setActiveProvider] = useState<string>(
-    () => localStorage.getItem(ACTIVE_PROVIDER_KEY) || 'deepseek',
-  );
-  const [activeModel, setActiveModel] = useState<string | null>(
-    () => localStorage.getItem(ACTIVE_MODEL_KEY) || null,
-  );
-  const [events, setEvents] = useState<CalendarEvent[]>([]);
-  const [eventsError, setEventsError] = useState<string | null>(null);
-  const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-
-  const refreshProviders = async () => setProviders(await listProviders());
-
-  const refreshEvents = async () => {
-    try {
-      const evs = await getUpcomingEvents(60 * 24); // 未来 24 小时
-      setEvents(evs);
-      setEventsError(null);
-    } catch (e) {
-      setEventsError(String(e));
-      setEvents([]);
-    }
-  };
+  const [activeProvider, setActiveProvider] = useState(getStoredProvider());
+  const [activeModel, setActiveModel] = useState<string | null>(getStoredModel());
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [captureNote, setCaptureNote] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  /** 通知 CaseWorkbench 材料已从壳层加入 */
+  const [materialBump, setMaterialBump] = useState(0);
 
   useEffect(() => {
-    refreshProviders();
-    refreshEvents();
+    (async () => {
+      try {
+        const list = await listProviders();
+        setProviders(list);
+        const currentHasKey = list.find((p) => p.id === activeProvider)?.has_key;
+        const preferred =
+          list.find((p) => p.id === 'minimax-cn' && p.has_key) ||
+          list.find((p) => p.has_key);
+        if (preferred && !currentHasKey) {
+          setActiveProvider(preferred.id);
+          setStoredProvider(preferred.id);
+          setActiveModel(preferred.default_model);
+          setStoredModel(preferred.default_model);
+        }
+        const w = await getWorld();
+        setWorld(w);
+        if (!w.skipped && !w.completed) {
+          setRoute({ name: 'onboarding' });
+        }
+      } catch {
+        setWorld({
+          who: '',
+          where: '',
+          with: [],
+          skipped: true,
+          completed: false,
+          updatedAt: '',
+          tone: '',
+        });
+      } finally {
+        setReady(true);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const navigate = useCallback((r: Route) => {
+    setRoute(r);
+  }, []);
+
+  const flashCapture = (msg: string) => {
+    setCaptureNote(msg);
+    window.setTimeout(() => setCaptureNote(null), 2200);
+  };
+
+  const applyCaptureText = useCallback(
+    async (text: string, source: 'paste' | 'drop' | 'file') => {
+      const caseId = route.name === 'case' ? route.id : null;
+      const d = dispositionForCapture(text, source, caseId);
+      if (d.action === 'ignore') return;
+      if (d.action === 'rescue_prefill') {
+        navigate({ name: 'rescue', prefill: d.prefill });
+        flashCapture('已带到「救个急」· 可继续编辑后拆局');
+        return;
+      }
+      try {
+        if (!caseId) return;
+        await addCaseMaterial(caseId, d.material);
+        const c = await getCase(caseId);
+        const ok = (c.materials || []).some((m) => m.raw === d.material.raw);
+        if (!ok) throw new Error('材料未写入');
+        setMaterialBump((n) => n + 1);
+        flashCapture('已加入当前事情的材料');
+      } catch (e) {
+        flashCapture(`加入材料失败：${e}`);
+      }
+    },
+    [route, navigate],
+  );
+
+  const fileToBase64 = (file: File) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(reader.error || new Error('read fail'));
+      reader.readAsDataURL(file);
+    });
+
+  const applyCaptureImage = useCallback(
+    async (file: File) => {
+      const caseId = route.name === 'case' ? route.id : null;
+      if (!caseId) {
+        flashCapture('请先打开一件事情，再拖入/粘贴截图识别');
+        return;
+      }
+      try {
+        const b64 = await fileToBase64(file);
+        await ocrImageToCase(caseId, b64, 'image');
+        setMaterialBump((n) => n + 1);
+        flashCapture('图片已识别并写入材料');
+      } catch (e) {
+        flashCapture(`图片识别失败（可继续纯文字拆局）：${e}`);
+      }
+    },
+    [route],
+  );
+
   useEffect(() => {
-    localStorage.setItem(ACTIVE_PROVIDER_KEY, activeProvider);
-  }, [activeProvider]);
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen(true);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        setRoute({ name: 'rescue' });
+        return;
+      }
+      if (e.key === 'Escape' && cmdOpen) {
+        e.preventDefault();
+        setCmdOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [cmdOpen]);
+
   useEffect(() => {
-    if (activeModel) localStorage.setItem(ACTIVE_MODEL_KEY, activeModel);
-    else localStorage.removeItem(ACTIVE_MODEL_KEY);
-  }, [activeModel]);
+    const onPaste = (e: ClipboardEvent) => {
+      if (cmdOpen) return;
+      if (isEditableTarget(e.target)) return;
+      const items = e.clipboardData?.items;
+      if (items) {
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          if (it.type.startsWith('image/')) {
+            const file = it.getAsFile();
+            if (file) {
+              e.preventDefault();
+              void applyCaptureImage(file);
+              return;
+            }
+          }
+        }
+      }
+      const text = e.clipboardData?.getData('text/plain') || '';
+      if (!shouldCaptureText(text)) return;
+      e.preventDefault();
+      void applyCaptureText(text, 'paste');
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [applyCaptureText, applyCaptureImage, cmdOpen]);
+
+  const onWorldDone = (w: WorldProfile) => {
+    setWorld(w);
+    navigate({ name: 'today' });
+  };
+
+  if (!ready) {
+    return (
+      <div className="boot">
+        <MageAvatar size={96} mood="cheer" bounce />
+        <p>马哥在开门…</p>
+      </div>
+    );
+  }
+
+  const needsOnboarding = world && !world.skipped && !world.completed;
+  if (route.name === 'onboarding' || needsOnboarding) {
+    return <Onboarding onDone={onWorldDone} />;
+  }
+
+  const navActive = (id: string) => {
+    if (route.name === 'case') return id === 'cases';
+    if (route.name === 'rescue') return id === 'rescue';
+    if (route.name === 'peopleDetail') return id === 'people';
+    if (route.name === 'projectsDetail') return id === 'projects';
+    if (route.name === 'ideasDetail') return id === 'ideas';
+    return route.name === id;
+  };
 
   const activePreset = providers.find((p) => p.id === activeProvider);
   const keyReady = activePreset?.has_key ?? false;
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <h1>职场助理</h1>
-        <div className="topbar-right">
-          <select
-            value={activeProvider}
-            onChange={(e) => {
-              setActiveProvider(e.target.value);
-              const p = providers.find((x) => x.id === e.target.value);
-              setActiveModel(p?.default_model ?? null);
-            }}
-          >
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} {p.has_key ? '✓' : '✗'}
-              </option>
-            ))}
-          </select>
-          <button onClick={refreshEvents}>刷新日程</button>
-          <button onClick={() => setSettingsOpen(true)}>设置</button>
+    <div
+      className={dragOver ? 'app drop-target' : 'app'}
+      onDragEnter={(e) => {
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragOver(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        void (async () => {
+          const files = e.dataTransfer?.files;
+          if (files && files.length > 0) {
+            const f = files[0];
+            if (f.type.startsWith('image/')) {
+              await applyCaptureImage(f);
+              return;
+            }
+          }
+          const extracted = await extractTextFromDataTransfer(e.dataTransfer);
+          if (!extracted) {
+            flashCapture('支持文本 / .txt.md / 聊天截图图片');
+            return;
+          }
+          if (!shouldCaptureText(extracted.text)) {
+            flashCapture('内容太短，当材料不够');
+            return;
+          }
+          await applyCaptureText(extracted.text, extracted.source);
+        })();
+      }}
+    >
+      <aside className="nav-rail" aria-label="主导航">
+        <div className="brand">
+          <MageAvatar size={42} mood="idle" className="sm" />
+          <div>
+            <span className="brand-name">马哥的馊主意</span>
+            <div className="brand-sub">少绕弯，少背锅</div>
+          </div>
         </div>
-      </header>
+        <nav>
+          <button
+            type="button"
+            className={navActive('today') ? 'nav-item active' : 'nav-item'}
+            onClick={() => navigate({ name: 'today' })}
+          >
+            今天
+          </button>
+          <button
+            type="button"
+            className={navActive('rescue') ? 'nav-item nav-cta active' : 'nav-item nav-cta'}
+            onClick={() => navigate({ name: 'rescue' })}
+          >
+            ⚡ 救个急
+          </button>
+          {NAV_MAIN.filter((n) => n.id !== 'today').map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={navActive(item.id) ? 'nav-item active' : 'nav-item'}
+              onClick={() => navigate(item.route)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+        <div className="nav-foot">
+          <div className={keyReady ? 'ok' : 'warn'}>
+            {keyReady ? '● 本地 · Key 已配' : '● 本地 · 离线拆局'}
+          </div>
+          <button
+            type="button"
+            className="nav-item"
+            style={{ marginTop: 8, fontSize: 12, padding: '6px 10px' }}
+            onClick={() => setCmdOpen(true)}
+            title="⌘K / Ctrl+K"
+          >
+            搜索 ⌘K
+          </button>
+          <button
+            type="button"
+            className={navActive('settings') ? 'nav-item active' : 'nav-item'}
+            style={{ marginTop: 8, fontSize: 12, padding: '6px 10px' }}
+            onClick={() => navigate({ name: 'settings' })}
+          >
+            设置 · BYOK
+          </button>
+        </div>
+      </aside>
 
-      <div className="body">
-        <aside className="sidebar">
-          <h2>今日日程</h2>
-          {eventsError && <div className="error">{eventsError}</div>}
-          {events.length === 0 && !eventsError && (
-            <div className="muted">未来 24 小时无事件</div>
+      <div className="app-main">
+        {!keyReady && (
+          <div className="banner no-key-banner">
+            <MageAvatar size={28} mood="smirk" className="sm" />
+            <span>
+              还没配 API Key —— 照样能拆局（离线馊主意）。要更聪明请到
+              <button type="button" className="linkish" onClick={() => navigate({ name: 'settings' })}>
+                设置
+              </button>
+              贴上你的 Key。
+            </span>
+          </div>
+        )}
+        {captureNote && (
+          <div className="banner capture-banner" data-testid="capture-banner">
+            {captureNote}
+          </div>
+        )}
+        {dragOver && (
+          <div className="drop-overlay" data-testid="drop-overlay">
+            松开：{route.name === 'case' ? '加入当前事情材料' : '带到「救个急」'}
+          </div>
+        )}
+        <div className="app-content" key={routeContentKey(route)}>
+          {route.name === 'today' && (
+            <Today provider={activeProvider} model={activeModel} navigate={navigate} />
           )}
-          <ul className="event-list">
-            {events.map((e) => (
-              <li
-                key={e.id}
-                className={selectedEvent?.id === e.id ? 'event selected' : 'event'}
-                onClick={() => setSelectedEvent(e)}
-              >
-                <div className="event-title">{e.title || '（无标题）'}</div>
-                <div className="event-meta">
-                  {e.start} · {e.attendees.length} 人
-                </div>
-              </li>
-            ))}
-          </ul>
-        </aside>
-
-        <main className="main">
-          {!keyReady && (
-            <div className="banner">当前 provider 未配置 API Key，请先到设置中添加。</div>
+          {route.name === 'rescue' && (
+            <Rescue
+              prefill={route.prefill}
+              provider={activeProvider}
+              model={activeModel}
+              navigate={navigate}
+            />
           )}
-          {selectedEvent ? (
-            <>
-              <MeetingPrepCard event={selectedEvent} provider={activeProvider} model={activeModel} />
-              <Chat provider={activeProvider} model={activeModel} />
-            </>
-          ) : (
-            <div className="placeholder">从左侧选择一个会议，生成会前准备卡片</div>
+          {route.name === 'case' && (
+            <CaseWorkbench
+              id={route.id}
+              provider={activeProvider}
+              model={activeModel}
+              navigate={navigate}
+              materialBump={materialBump}
+            />
           )}
-        </main>
+          {route.name === 'cases' && <Cases navigate={navigate} />}
+          {route.name === 'people' && <People navigate={navigate} />}
+          {route.name === 'peopleDetail' && (
+            <People
+              detailId={route.id}
+              fromCaseId={route.fromCaseId}
+              fromTitle={route.fromTitle}
+              navigate={navigate}
+            />
+          )}
+          {route.name === 'projects' && <Projects navigate={navigate} />}
+          {route.name === 'projectsDetail' && (
+            <Projects
+              detailId={route.id}
+              fromCaseId={route.fromCaseId}
+              fromTitle={route.fromTitle}
+              navigate={navigate}
+            />
+          )}
+          {route.name === 'ideas' && <Ideas navigate={navigate} />}
+          {route.name === 'ideasDetail' && (
+            <Ideas detailId={route.id} navigate={navigate} />
+          )}
+          {route.name === 'idealMage' && (
+            <IdealMagePage
+              onWorldChange={(w) => {
+                setWorld(w);
+              }}
+            />
+          )}
+          {route.name === 'settings' && (
+            <SettingsPage
+              onProvidersChange={(list, id, model) => {
+                setProviders(list);
+                setActiveProvider(id);
+                setStoredProvider(id);
+                setActiveModel(model);
+                setStoredModel(model);
+              }}
+              onWorldChange={(w) => {
+                setWorld(w);
+                if (!w.skipped && !w.completed) setRoute({ name: 'onboarding' });
+              }}
+            />
+          )}
+        </div>
       </div>
 
-      {settingsOpen && (
-        <Settings
-          providers={providers}
-          onClose={() => {
-            setSettingsOpen(false);
-            refreshProviders();
-          }}
-        />
-      )}
+      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} navigate={navigate} />
     </div>
   );
 }

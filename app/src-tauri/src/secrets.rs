@@ -3,7 +3,7 @@ use keyring::Entry;
 /// 凭证存取：用 OS 钥匙串（macOS Keychain）。
 /// service 固定，user 用 provider id 区分。
 /// 注意 keyring v4：删除用 delete_credential（不是 delete_password）。
-const SERVICE: &str = "workplace-assistant";
+const SERVICE: &str = "mage-helper";
 
 pub fn save_key(provider: &str, key: &str) -> Result<(), String> {
     Entry::new(SERVICE, provider)

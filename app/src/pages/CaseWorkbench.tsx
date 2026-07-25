@@ -219,7 +219,7 @@ export function CaseWorkbench({
         const next = await generateAdvice(id, goal, provider, model);
         setC(next);
         setSpeechDraft(next.advice?.speech || '');
-        flash('目标锁定 ✓');
+        flash('目标锁定');
       });
     } catch {
       /* err set */
@@ -248,7 +248,7 @@ export function CaseWorkbench({
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
-      flash('抄走了 📋');
+      flash('已复制');
     } catch {
       setErr('复制失败');
     }
@@ -274,7 +274,7 @@ export function CaseWorkbench({
         const next = await rewriteSpeech(id, style, provider, model);
         setC(next);
         setSpeechDraft(next.advice?.speech || '');
-        flash(`${style} ✓`);
+        flash(`${style} · 完成`);
       });
     } catch {
       /* err set */
@@ -287,7 +287,7 @@ export function CaseWorkbench({
         setC(await markCaseSent(id));
         setBanner('好，这事进入「等他回」。有回复就贴回来。');
         setDock('reply');
-        flash('发出去了 🚀');
+        flash('已标记发出');
       });
     } catch {
       /* err set */
@@ -593,7 +593,7 @@ export function CaseWorkbench({
               </div>
             </div>
 
-            {banner && <div className="banner">✓ {banner}</div>}
+            {banner && <div className="banner">{banner}</div>}
             {c.pipelineNote && (
               <div
                 className="banner"
@@ -604,8 +604,8 @@ export function CaseWorkbench({
                 }
               >
                 {c.pipelineNote.includes('本地') || c.pipelineNote.includes('离线')
-                  ? '⚠ '
-                  : '✓ '}
+                  ? '注意：'
+                  : ''}
                 {c.pipelineNote}
               </div>
             )}
@@ -1260,7 +1260,7 @@ export function CaseWorkbench({
               ))}
               {c.status === 'need_action' && hasAdvice && (
                 <Btn variant="primary" size="sm" disabled={busy} onClick={sent}>
-                  我发出去了
+                  我已标记发出
                 </Btn>
               )}
               {c.status === 'need_action' && hasAdvice && (

@@ -251,7 +251,7 @@ export function People({
         </div>
       </header>
 
-      {ok && <div className="banner">✓ {ok}</div>}
+      {ok && <div className="banner">{ok}</div>}
       {err && <div className="error">{err}</div>}
 
       {/* 关系全图：浮层，不挤压 master-detail */}

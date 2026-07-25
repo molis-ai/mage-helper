@@ -188,7 +188,7 @@ export function SettingsPage({
     const key = keys[id];
     if (!key) return;
     await saveApiKey(id, key);
-    setStatus(`${id} 已保存 ✓`);
+    setStatus(`${id} 已保存`);
     setKeys({});
     await refresh();
   };
@@ -206,10 +206,10 @@ export function SettingsPage({
       await testApiKey(id);
       setStatus(
         id === 'minimax-cn'
-          ? 'MiniMax 国内 · 连接成功 ✓'
+          ? 'MiniMax 国内 · 连接成功'
           : id === 'minimax'
-            ? 'MiniMax 国际连接成功 ✓（国内密钥请改用「MiniMax 国内」）'
-            : `${id} 密钥验证通过 ✓`,
+            ? 'MiniMax 国际连接成功（国内密钥请改用「MiniMax 国内」）'
+            : `${id} 密钥验证通过`,
       );
       setActive(id);
       setStoredProvider(id);
@@ -366,7 +366,7 @@ export function SettingsPage({
                 className={`im-status-badge ${providers.find((p) => p.id === active)?.has_key ? 'on' : 'off'}`}
                 data-testid="models-key-badge"
               >
-                {providers.find((p) => p.id === active)?.has_key ? '● 密钥已配' : '○ 未配密钥'}
+                {providers.find((p) => p.id === active)?.has_key ? '密钥已配' : '未配密钥'}
               </span>
             </div>
             <div className="field" style={{ marginTop: 12 }}>
@@ -377,7 +377,7 @@ export function SettingsPage({
               >
                 {providers.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} {p.has_key ? '✓' : '（未配密钥）'} · 推荐 {p.default_model}
+                    {p.name} {p.has_key ? '· 已配' : '· 未配密钥'} · 推荐 {p.default_model}
                   </option>
                 ))}
               </Select>

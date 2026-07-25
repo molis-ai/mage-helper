@@ -110,7 +110,7 @@ export function Today({
           <p className="sub">先办要紧的。没有就空着。</p>
         </div>
         <Btn variant="primary" onClick={() => navigate({ name: 'rescue' })}>
-          ⚡ 救个急
+          救个急
         </Btn>
       </header>
 
@@ -122,7 +122,7 @@ export function Today({
 
       <div className="today-quick-links" data-testid="today-quick-links">
         <button type="button" className="chip" onClick={() => navigate({ name: 'rescue' })}>
-          ⚡ 救个急
+          救个急
         </button>
         <button
           type="button"
@@ -191,7 +191,7 @@ export function Today({
                 </p>
                 <div className="row-actions" style={{ justifyContent: 'center' }}>
                   <Btn size="sm" variant="primary" onClick={() => navigate({ name: 'rescue' })}>
-                    ⚡ 救个急
+                    救个急
                   </Btn>
                   <Btn size="sm" variant="ghost" onClick={() => navigate({ name: 'cases' })}>
                     看全部
@@ -331,7 +331,7 @@ export function Today({
                 {staleIds.size > 0 && (
                   <span className="today-stale-hint" data-testid="today-waiting-stale-hint">
                     {' '}
-                    · {staleIds.size} 条过久
+                   · {staleIds.size} 条过久
                   </span>
                 )}
               </h2>

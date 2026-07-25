@@ -60,7 +60,7 @@ export function ShareModal({
       });
       if (!blob || blob.size === 0) throw new Error('导出图片为空');
       downloadBlob(blob, `mage-share-${Date.now()}.png`);
-      flash('图片已下载 🖼');
+      flash('图片已下载');
     } catch (e) {
       setErr(`导出图片失败：${e}`);
     } finally {
@@ -99,7 +99,7 @@ export function ShareModal({
     const text = `【情景】${sit || card.sit}\n\n【思路】${think || card.think}\n\n【方案】${sol || card.sol}\n\n——来自「马哥的馊主意」`;
     try {
       await navigator.clipboard.writeText(text);
-      flash('已复制 📋');
+      flash('已复制');
     } catch {
       setErr('复制失败');
     }

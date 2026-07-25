@@ -180,7 +180,7 @@ export function Rescue({
                 key={p}
                 className={i < phaseIdx ? 'done' : i === phaseIdx ? 'now' : ''}
               >
-                <span className="tick">{i < phaseIdx ? '✓' : i + 1}</span>
+                <span className="tick">{i < phaseIdx ? '好' : i + 1}</span>
                 {p}
               </li>
             ))}
@@ -196,7 +196,7 @@ export function Rescue({
         disabled={busy || (!input.trim() && !paste.trim())}
         onClick={submit}
       >
-        {busy ? '马哥在拆局…' : '开拆 ⚡'}
+        {busy ? '马哥在拆局…' : '开拆'}
       </Btn>
     </div>
   );

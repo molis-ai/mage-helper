@@ -297,7 +297,7 @@ export function CalendarPage({
 
       {note && (
         <div className="banner" data-testid="calendar-note">
-          ✓ {note}
+          {note}
         </div>
       )}
       {err && <div className="error">{err}</div>}

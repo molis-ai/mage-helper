@@ -174,13 +174,13 @@ export function Cases({
             {showCreate ? '收起' : '手记'}
           </Btn>
           <Btn variant="primary" onClick={() => navigate({ name: 'rescue' })}>
-            ⚡ 救个急
+            救个急
           </Btn>
         </div>
       </header>
       <MageBubble mood="idle">点进工作台续上。列表可直接删除；主路径仍是救个急。</MageBubble>
 
-      {ok && <div className="banner">✓ {ok}</div>}
+      {ok && <div className="banner">{ok}</div>}
       {err && <div className="error">{err}</div>}
 
       {showCreate && (

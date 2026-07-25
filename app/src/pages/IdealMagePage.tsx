@@ -113,7 +113,7 @@ export function IdealMagePage({
         </div>
         <div className="row-actions" style={{ marginTop: 12 }}>
           <Btn variant="primary" onClick={randomStyle} data-testid="ideal-mage-random">
-            🎲 随机一个马哥
+            随机一个马哥
           </Btn>
           {tone && (
             <Btn variant="ghost" onClick={() => setTone('')}>

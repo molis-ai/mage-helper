@@ -212,7 +212,7 @@ export function Projects({
         </Btn>
       </header>
 
-      {ok && <div className="banner">✓ {ok}</div>}
+      {ok && <div className="banner">{ok}</div>}
       {err && <div className="error">{err}</div>}
 
       <div className="master-detail">

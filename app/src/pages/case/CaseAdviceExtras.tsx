@@ -36,7 +36,7 @@ export function CaseAdviceExtras({
       )}
       {caution && (
         <div className="caution">
-          <b>⚠ 这招别乱用</b>
+          <b>注意：这招别乱用</b>
           {caution}
         </div>
       )}

@@ -241,7 +241,11 @@ export function Select({
                   pick(o.value);
                 }}
               >
-                {selected && <span className="select-option-check" aria-hidden>✓</span>}
+                {selected && (
+                  <span className="select-option-check" aria-hidden>
+                    ·
+                  </span>
+                )}
                 <span>{o.label}</span>
               </button>
             </li>

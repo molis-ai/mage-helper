@@ -137,7 +137,7 @@ export function Ideas({
             按我的情况改
           </Btn>
           <Btn size="lg" variant="ghost" onClick={() => onToggleFav(detail.id)}>
-            {isFav ? '★ 已收藏' : '☆ 收藏'}
+            {isFav ? '已收藏' : '收藏'}
           </Btn>
         </div>
       </div>
@@ -225,7 +225,7 @@ export function Ideas({
                   详情
                 </Btn>
                 <Btn size="sm" variant="ghost" onClick={() => onToggleFav(idea.id)}>
-                  {isFav ? '★' : '☆'}
+                  {isFav ? '藏' : '收'}
                 </Btn>
               </div>
             </article>

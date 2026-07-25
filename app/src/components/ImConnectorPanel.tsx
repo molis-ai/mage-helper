@@ -246,7 +246,7 @@ export function ImConnectorPanel({
             style={{ fontWeight: 600 }}
             data-testid="im-daemon-running-note"
           >
-            {daemonWanted ? '● 常驻自动接收 · ' : '○ '}
+            {daemonWanted ? '常驻自动接收 · ' : ''}
             {daemonNote}
           </span>
         )}

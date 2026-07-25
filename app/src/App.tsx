@@ -184,7 +184,7 @@ function App() {
         const b64 = await fileToBase64(file);
         await ocrImageToCase(caseId, b64, 'image', activeProvider, activeModel);
         setMaterialBump((n) => n + 1);
-        flashCapture('✓ 图片已识别并写入当前事情材料');
+        flashCapture('图片已识别并写入当前事情材料');
       } catch (e) {
         flashCapture(`识别失败：${e}`);
       }
@@ -380,7 +380,7 @@ function App() {
             data-nav="rescue"
             onClick={() => navigate({ name: 'rescue' })}
           >
-            ⚡ 救个急
+            救个急
           </button>
           <button
             type="button"
@@ -443,7 +443,7 @@ function App() {
             }}
             title="缩成桌面桌宠，快速救个急"
           >
-            🐱 缩成桌宠
+            缩成桌宠
           </button>
           <button
             type="button"

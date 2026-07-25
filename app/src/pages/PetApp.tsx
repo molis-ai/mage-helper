@@ -298,7 +298,7 @@ export function PetApp() {
                 disabled={busy || !input.trim()}
                 onClick={() => void runRescue()}
               >
-                {busy ? stage || '拆局中…' : '开拆 ⚡'}
+                {busy ? stage || '拆局中…' : '开拆'}
               </button>
               <button
                 type="button"

@@ -162,7 +162,7 @@ export async function openComposeMail(
         ok: true,
         client,
         method: 'clipboard',
-        message: `已复制 ${to}，可粘贴到任意邮箱`,
+        message: `已复制${to}，可粘贴到任意邮箱`,
       };
     } catch {
       return {
@@ -237,7 +237,7 @@ export async function openComposeMail(
       ok: false,
       client,
       method: 'clipboard-fallback',
-      message: `无法打开邮件客户端，已复制 ${to} 到剪贴板`,
+      message: `无法打开邮件客户端，已复制${to} 到剪贴板`,
     };
   } catch {
     return {

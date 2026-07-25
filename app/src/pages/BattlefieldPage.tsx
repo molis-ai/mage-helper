@@ -64,7 +64,7 @@ export function BattlefieldPage({
       });
       setWorld(w);
       onWorldChange?.(w);
-      setStatus(w.completed ? '战场已更新 ✓' : '已保存（补全「我是谁 / 在哪」更准）');
+      setStatus(w.completed ? '战场已更新 ' : '已保存（补全「我是谁 / 在哪」更准）');
     } catch (e) {
       setErr(String(e));
     } finally {
@@ -133,7 +133,7 @@ export function BattlefieldPage({
             : '战场已就绪。换岗或换团队时改一下就行。'}
       </MageBubble>
 
-      {status && <div className="banner">✓ {status}</div>}
+      {status && <div className="banner">{status}</div>}
       {err && <div className="error">{err}</div>}
 
       <section className="panel panel-primary" data-testid="battlefield-form">

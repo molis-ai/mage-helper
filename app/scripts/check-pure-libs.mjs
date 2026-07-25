@@ -43,6 +43,17 @@ import {
   isCloudConnected,
   normalizeGuide,
 } from './src/lib/calendarConnect.ts';
+import { pipelineNoteForUi, pipelineNoteIsLocalFallback } from './src/lib/pipelineNoteUi.ts';
+
+// pipeline note 用户可读：藏起 Tool / 模型 id
+{
+  const tech =
+    '技能(Tool)：1.2 穿透表面找真实问题 · 4.1 请求轻重判断 · 实体Tool:get_case,list_persons,final失败,load_skills:1.2+4.1 · 已用 minimax-cn · MiniMax-M3 · Tool2轮';
+  const ui = pipelineNoteForUi(tech);
+  assert.ok(!/Tool|load_skills|get_case|minimax-cn|1\\.2/.test(ui), 'ui=' + ui);
+  assert.ok(ui.includes('用了') || ui.includes('穿透') || ui.includes('MiniMax'), 'ui=' + ui);
+  assert.equal(pipelineNoteIsLocalFallback('本地拆局（模型没连上）：x'), true);
+}
 
 // 日历 OAuth 连接指南：https 入口 + 无凭证不假装已连接
 {

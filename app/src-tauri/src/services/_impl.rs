@@ -3540,7 +3540,8 @@ mod tests {
                 analyzed.pipeline_note.contains("本地")
                     || analyzed.pipeline_note.contains("离线")
                     || analyzed.pipeline_note.contains("FORCE")
-                    || analyzed.pipeline_note.contains("技能"),
+                    || analyzed.pipeline_note.contains("用了")
+                    || analyzed.pipeline_note.contains("套路"),
                 "note={}",
                 analyzed.pipeline_note
             );
@@ -3654,9 +3655,12 @@ mod tests {
                 .unwrap();
 
             assert!(
-                advised.pipeline_note.contains("技能")
+                advised.pipeline_note.contains("用了")
+                    || advised.pipeline_note.contains("套路")
                     || advised.pipeline_note.contains("本地")
-                    || advised.pipeline_note.contains("离线"),
+                    || advised.pipeline_note.contains("离线")
+                    || advised.pipeline_note.contains("MiniMax")
+                    || advised.pipeline_note.contains("已用"),
                 "note={}",
                 advised.pipeline_note
             );

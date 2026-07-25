@@ -168,13 +168,12 @@ where
         match parse(&raw) {
             Ok(v) => {
                 let note = format!(
-                    "已用 {} · {}{}",
-                    endpoint.provider_id,
-                    endpoint.model,
+                    "{}{}",
+                    friendly_model_note(endpoint),
                     if attempt > 0 {
-                        format!("（JSON 修复重试 {attempt} 次）")
+                        " · 已自动重试对齐格式"
                     } else {
-                        String::new()
+                        ""
                     }
                 );
                 return Ok((v, note));
@@ -394,34 +393,52 @@ fn merge_loaded(loaded: &mut Vec<&'static SkillCard>, exec: &ToolExecResult) {
     }
 }
 
+/// 用户可见短注：方法名 + 是否动过人物/项目 + 厂商口语名（不暴露 tool 调用细节）
 fn format_tool_note(
     loaded: &[&SkillCard],
     tool_tags: &[String],
     endpoint: &LlmEndpoint,
-    tool_rounds: u32,
+    _tool_rounds: u32,
     repair: u32,
 ) -> String {
     let mut parts = vec![skills::route_summary(loaded)];
     if !tool_tags.is_empty() {
-        let uniq: Vec<&str> = {
-            let mut u = Vec::new();
-            for t in tool_tags {
-                if !u.contains(&t.as_str()) {
-                    u.push(t.as_str());
-                }
-            }
-            u
-        };
-        parts.push(format!("实体Tool:{}", uniq.join(",")));
+        let wrote = tool_tags.iter().any(|t| {
+            let l = t.to_lowercase();
+            l.contains("create")
+                || l.contains("link")
+                || l.contains("upsert")
+                || l.contains("update")
+                || l.contains("写")
+                || l.contains("新建")
+                || l.contains("挂")
+        });
+        let failed = tool_tags.iter().any(|t| t.contains("失败") || t.contains("fail"));
+        if wrote && !failed {
+            parts.push("已顺手更新人物/项目".into());
+        } else if wrote {
+            parts.push("人物/项目有部分未写上".into());
+        }
+        // 纯 list/get 不向用户展示
     }
-    parts.push(format!("已用 {} · {}", endpoint.provider_id, endpoint.model));
-    if tool_rounds > 0 {
-        parts.push(format!("Tool{tool_rounds}轮"));
-    }
+    parts.push(friendly_model_note(endpoint));
     if repair > 0 {
-        parts.push(format!("JSON修复{repair}"));
+        parts.push("已自动重试对齐格式".into());
     }
     parts.join(" · ")
+}
+
+fn friendly_model_note(endpoint: &LlmEndpoint) -> String {
+    let vendor = match endpoint.provider_id.as_str() {
+        "minimax-cn" => "MiniMax 国内",
+        "minimax" => "MiniMax 国际",
+        "deepseek" => "DeepSeek",
+        "kimi" => "Kimi",
+        "glm" => "智谱 GLM",
+        "openai" => "OpenAI",
+        other => other,
+    };
+    format!("已用 {vendor}")
 }
 
 /// 供单测：对一组模拟 tool_calls 执行真实 entity_tools 并拼接回注文本

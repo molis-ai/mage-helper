@@ -372,15 +372,13 @@ pub fn skills_prompt_block(selected: &[&SkillCard]) -> String {
     s
 }
 
+/// 用户可见的本局方法摘要（不含 Tool/编号/内部 id）
 pub fn route_summary(selected: &[&SkillCard]) -> String {
     if selected.is_empty() {
-        return "技能：未加载".into();
+        return "按常规职场套路拆局".into();
     }
-    let parts: Vec<String> = selected
-        .iter()
-        .map(|c| format!("{} {}", c.id, c.name))
-        .collect();
-    format!("技能(Tool)：{}", parts.join(" · "))
+    let parts: Vec<&str> = selected.iter().map(|c| c.name).collect();
+    format!("用了：{}", parts.join(" · "))
 }
 
 /// 离线默认：不猜关键词，固定穿透 + 请求轻重

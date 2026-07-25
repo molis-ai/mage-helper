@@ -334,6 +334,65 @@ html.pet-mode #root {
   padding: 9px;
   font-size: 13px;
 }
+
+.pet-busy {
+  padding: 16px 8px;
+  text-align: center;
+}
+.pet-busy-line {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 900;
+  color: #1a120c;
+}
+.pet-busy-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #6a5a48;
+}
+.pet-draft-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #3a2e24;
+}
+.pet-intent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pet-intent-opt {
+  text-align: left;
+  padding: 10px 12px;
+  border: 2.5px solid #1a120c;
+  border-radius: 12px;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  color: #1a120c;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.pet-intent-opt:hover:not(:disabled) {
+  background: #fff3d0;
+}
+.pet-intent-opt:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.pet-goal-input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 2.5px solid #1a120c;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #1a120c;
+  background: #fff;
+  font-family: inherit;
+}
 .pet-speech,
 .pet-judge {
   margin: 0;

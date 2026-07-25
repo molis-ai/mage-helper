@@ -34,6 +34,7 @@ import {
 } from '../lib/ipc';
 import type { Case, EntityEnrichment, Fact, Route } from '../lib/types';
 import { busyStageLabel, type WorkbenchStage } from '../lib/busyStage';
+import { pipelineNoteForUi, pipelineNoteIsLocalFallback } from '../lib/pipelineNoteUi';
 import { MageAvatar, MageBubble } from '../components/MageAvatar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ShareModal } from '../components/ShareModal';
@@ -594,21 +595,26 @@ export function CaseWorkbench({
             </div>
 
             {banner && <div className="banner">{banner}</div>}
-            {c.pipelineNote && (
-              <div
-                className="banner"
-                style={
-                  c.pipelineNote.includes('本地') || c.pipelineNote.includes('离线')
-                    ? { background: 'var(--hi-soft)', borderColor: '#f0d070', color: '#6a4800' }
-                    : undefined
-                }
-              >
-                {c.pipelineNote.includes('本地') || c.pipelineNote.includes('离线')
-                  ? '注意：'
-                  : ''}
-                {c.pipelineNote}
-              </div>
-            )}
+            {c.pipelineNote && (() => {
+              const noteUi = pipelineNoteForUi(c.pipelineNote);
+              const localish = pipelineNoteIsLocalFallback(c.pipelineNote);
+              if (!noteUi) return null;
+              return (
+                <div
+                  className="banner"
+                  style={
+                    localish
+                      ? { background: 'var(--hi-soft)', borderColor: '#f0d070', color: '#6a4800' }
+                      : undefined
+                  }
+                  data-testid="pipeline-note-ui"
+                  title="过程摘要"
+                >
+                  {localish ? '注意：' : ''}
+                  {noteUi}
+                </div>
+              );
+            })()}
             {err && (
               <div className="error" data-testid="workbench-error" role="alert">
                 {err}

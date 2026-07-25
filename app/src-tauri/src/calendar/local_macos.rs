@@ -453,12 +453,11 @@ pub fn update_event(id: &str, input: EventInput) -> Result<CalendarEvent, String
     }
 }
 
-pub fn delete_event(id: &str) -> Result<(), String> {
-    if force_no_local_write() {
-        return Err(classify_write_failure("not authorized (FORCE_NO_LOCAL_WRITE)"));
-    }
+/// 生成删除事件的 JXA 脚本（shipped 入口与单测共用）。
+/// 命中后必须 return 成功 JSON，禁止落到末尾 `throw event not found`。
+pub fn build_delete_event_script(id: &str) -> String {
     let id_esc = id.replace('\\', "\\\\").replace('\'', "\\'");
-    let script = format!(
+    format!(
         r#"
         const App = Application('Calendar');
         const target = '{id}';
@@ -472,7 +471,7 @@ pub fn delete_event(id: &str) -> Result<(), String> {
                 try {{
                     if (String(list[i].uid()) === target) {{
                         cal.events.splice(i, 1);
-                        JSON.stringify({{ok:true}});
+                        return JSON.stringify({{ok:true, id: target}});
                     }}
                 }} catch (x) {{}}
             }}
@@ -480,11 +479,26 @@ pub fn delete_event(id: &str) -> Result<(), String> {
         throw new Error('event not found');
         "#,
         id = id_esc,
-    );
+    )
+}
+
+pub fn delete_event(id: &str) -> Result<(), String> {
+    if force_no_local_write() {
+        return Err(classify_write_failure("not authorized (FORCE_NO_LOCAL_WRITE)"));
+    }
+    let script = build_delete_event_script(id);
     match run_jxa_write(&script) {
-        Ok(_) => {
-            clear_cache_soft();
-            Ok(())
+        Ok(raw) => {
+            let t = raw.trim();
+            if t.contains("ok") || t.contains("true") || t.is_empty() {
+                clear_cache_soft();
+                Ok(())
+            } else if t.contains("not found") {
+                Err(classify_write_failure(t))
+            } else {
+                clear_cache_soft();
+                Ok(())
+            }
         }
         Err(e) => Err(classify_write_failure(&e)),
     }
@@ -598,6 +612,49 @@ mod tests {
             all_day: false,
         })
         .unwrap_err();
+        std::env::remove_var("MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE");
+        assert!(
+            err.contains("TCC") || err.contains("拒绝") || err.contains("演示"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn delete_script_returns_on_match_before_not_found_throw() {
+        let script = build_delete_event_script("uid-abc-123");
+        assert!(
+            script.contains("uid-abc-123"),
+            "script must embed target id: {script}"
+        );
+        // 命中分支：splice 后必须 return，否则会落到 not found
+        assert!(
+            script.contains("return JSON.stringify")
+                || script.contains("return JSON.stringify({ok:true"),
+            "must return after successful delete, got: {script}"
+        );
+        let ret_pos = script
+            .find("return JSON.stringify")
+            .expect("return JSON.stringify after splice");
+        let splice_pos = script.find("splice").expect("splice");
+        let throw_pos = script
+            .find("throw new Error('event not found')")
+            .expect("not-found throw at end");
+        assert!(
+            splice_pos < ret_pos && ret_pos < throw_pos,
+            "control flow must be splice → return → (later) throw not found; positions splice={splice_pos} ret={ret_pos} throw={throw_pos}"
+        );
+        // 确保 return 在同一匹配分支内（return 出现在 splice 之后、外层 throw 之前）
+        let between = &script[splice_pos..throw_pos];
+        assert!(
+            between.contains("return"),
+            "return must sit between splice and final throw: {between}"
+        );
+    }
+
+    #[test]
+    fn delete_event_force_no_write_is_honest_err() {
+        std::env::set_var("MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE", "1");
+        let err = delete_event("any-id").unwrap_err();
         std::env::remove_var("MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE");
         assert!(
             err.contains("TCC") || err.contains("拒绝") || err.contains("演示"),

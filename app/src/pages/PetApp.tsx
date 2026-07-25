@@ -87,13 +87,14 @@ export function PetApp() {
   const [result, setResult] = useState<Case | null>(null);
   const [stage, setStage] = useState('');
 
-  /** 区分拖动 / 点击 */
+  /** 区分拖动 / 单击 / 双击 */
   const dragRef = useRef<{
     x: number;
     y: number;
     moved: boolean;
     pointerId: number | null;
   }>({ x: 0, y: 0, moved: false, pointerId: null });
+  const lastClickRef = useRef(0);
 
   const openBubble = useCallback(async () => {
     setMode('open');
@@ -110,6 +111,17 @@ export function PetApp() {
     setErr(null);
     setNote(null);
     await layoutWindow('compact');
+  }, []);
+
+  const openMain = useCallback(async () => {
+    try {
+      await desktopShowMain();
+    } catch (e) {
+      setErr(String(e));
+      // 紧凑态也要能看见失败：先弹开对话框
+      setMode('open');
+      await layoutWindow('open');
+    }
   }, []);
 
   const onAvatarPointerDown = (e: React.PointerEvent) => {
@@ -144,18 +156,19 @@ export function PetApp() {
     const wasDrag = d.moved;
     d.pointerId = null;
     d.moved = false;
-    if (!wasDrag) {
-      if (mode === 'compact') void openBubble();
-      else void closeBubble();
-    }
-  };
+    if (wasDrag) return;
 
-  const openMain = async () => {
-    try {
-      await desktopShowMain();
-    } catch (e) {
-      setErr(String(e));
+    const now = Date.now();
+    // 双击：回主窗
+    if (now - lastClickRef.current < 380) {
+      lastClickRef.current = 0;
+      void openMain();
+      return;
     }
+    lastClickRef.current = now;
+    // 单击：开/关漫画对话框
+    if (mode === 'compact') void openBubble();
+    else void closeBubble();
   };
 
   const runRescue = async () => {
@@ -216,13 +229,38 @@ export function PetApp() {
       data-testid="pet-root"
       data-mode={mode}
     >
+      {/* 紧凑态也提供「回主窗」：贴在头像左上，不挡拖动主体 */}
+      {mode === 'compact' && (
+        <button
+          type="button"
+          className="pet-home-fab"
+          data-testid="pet-home-fab"
+          title="回到完整页面"
+          aria-label="回到主窗口"
+          onClick={(e) => {
+            e.stopPropagation();
+            void openMain();
+          }}
+        >
+          主窗
+        </button>
+      )}
+
       {/* 漫画对话框：叠在头像左侧上方，不替换头像 */}
       {mode === 'open' && (
         <div className="pet-bubble" data-testid="pet-bubble" role="dialog" aria-label="救个急">
           <div className="pet-bubble-card">
             <div className="pet-bubble-title">
               <span className="pet-bubble-who">马哥</span>
-              <span className="pet-bubble-sub">说完破事，我给你可抄的</span>
+              <span className="pet-bubble-sub">单击头像收起 · 双击回主窗</span>
+              <button
+                type="button"
+                className="pet-home-inline"
+                onClick={() => void openMain()}
+                title="回到完整页面"
+              >
+                主窗口
+              </button>
               <button
                 type="button"
                 className="pet-x"
@@ -264,11 +302,11 @@ export function PetApp() {
               </button>
               <button
                 type="button"
-                className="pet-ghost"
+                className="pet-ghost pet-ghost-home"
                 disabled={busy}
                 onClick={() => void openMain()}
               >
-                主窗口
+                回主窗
               </button>
             </div>
 
@@ -346,7 +384,7 @@ export function PetApp() {
         type="button"
         className="pet-avatar-btn"
         data-testid="pet-avatar"
-        title={mode === 'compact' ? '拖动改位置 · 点击说话' : '拖动改位置 · 点击收起'}
+        title="拖=改位置 · 单击=对话框 · 双击=回主窗"
         aria-label={mode === 'compact' ? '打开救个急' : '收起对话框'}
         onPointerDown={onAvatarPointerDown}
         onPointerMove={(e) => void onAvatarPointerMove(e)}

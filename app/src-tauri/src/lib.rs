@@ -47,18 +47,20 @@ pub fn run() {
                     });
                 }
 
-                // 桌宠：点关闭只隐藏
+                // 桌宠：点关闭只隐藏（勿退出）
                 if let Some(pet) = app.get_webview_window("pet") {
                     let pet_c = pet.clone();
                     pet.on_window_event(move |event| {
                         if let WindowEvent::CloseRequested { api, .. } = event {
                             api.prevent_close();
-                            let _ = pet_c.hide();
+                            // 关掉桌宠也回主窗，避免「两边都没了」
+                            let app = pet_c.app_handle();
+                            let _ = commands::desktop_show_main_inner(&app);
                         }
                     });
                 }
 
-                // 系统托盘
+                // 托盘：左键单击 = 回主窗；右键菜单
                 if let Some(icon) = app.default_window_icon().cloned() {
                     let show_i =
                         MenuItem::with_id(app, "tray_show", "显示主窗口", true, None::<&str>)?;
@@ -66,13 +68,15 @@ pub fn run() {
                         MenuItem::with_id(app, "tray_pet", "缩成桌宠", true, None::<&str>)?;
                     let quit_i = MenuItem::with_id(app, "tray_quit", "退出", true, None::<&str>)?;
                     let menu = Menu::with_items(app, &[&show_i, &pet_i, &quit_i])?;
+                    let tray_handle = app.handle().clone();
                     let _tray = TrayIconBuilder::new()
                         .icon(icon)
                         .menu(&menu)
-                        .tooltip("马哥的馊主意 · 职场参谋")
+                        .show_menu_on_left_click(false)
+                        .tooltip("马哥 · 单击回主窗 · 右键更多")
                         .on_menu_event(|app, event| match event.id.as_ref() {
                             "tray_show" => {
-                                let _ = commands::desktop_show_main(app.clone());
+                                let _ = commands::desktop_show_main_inner(app);
                             }
                             "tray_pet" => {
                                 let _ = commands::desktop_show_pet_inner(app, true);
@@ -81,6 +85,17 @@ pub fn run() {
                                 app.exit(0);
                             }
                             _ => {}
+                        })
+                        .on_tray_icon_event(move |_tray, event| {
+                            use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+                            if let TrayIconEvent::Click {
+                                button: MouseButton::Left,
+                                button_state: MouseButtonState::Up,
+                                ..
+                            } = event
+                            {
+                                let _ = commands::desktop_show_main_inner(&tray_handle);
+                            }
                         })
                         .build(app);
                     if let Err(e) = _tray {
@@ -197,6 +212,16 @@ pub fn run() {
             commands::desktop_show_main,
             commands::desktop_show_pet,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app_handle, event| {
+            // macOS：点 Dock 图标 → 回主窗（即使桌宠还在）
+            #[cfg(target_os = "macos")]
+            {
+                if let tauri::RunEvent::Reopen { .. } = event {
+                    let _ = commands::desktop_show_main_inner(app_handle);
+                }
+            }
+            let _ = (app_handle, event);
+        });
 }

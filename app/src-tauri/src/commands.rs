@@ -846,18 +846,27 @@ pub fn desktop_hide_to_pet(app: tauri::AppHandle) -> Result<(), String> {
     desktop_show_pet_inner(&app, true)
 }
 
-/// 桌宠 → 主窗
+/// 桌宠 → 主窗（尽量可靠：解最小化 / 显示 / 置前）
 #[tauri::command]
 pub fn desktop_show_main(app: tauri::AppHandle) -> Result<(), String> {
+    desktop_show_main_inner(&app)
+}
+
+pub fn desktop_show_main_inner(app: &tauri::AppHandle) -> Result<(), String> {
     use tauri::Manager;
+    // 先收起桌宠，避免挡主窗
     if let Some(pet) = app.get_webview_window("pet") {
         let _ = pet.hide();
     }
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.unminimize();
-        let _ = main.show();
-        let _ = main.set_focus();
-    }
+    let main = app
+        .get_webview_window("main")
+        .ok_or_else(|| "主窗口未找到".to_string())?;
+    // 若之前是最小化到桌宠，主窗可能仍是 minimized + hidden
+    let _ = main.unminimize();
+    let _ = main.show();
+    let _ = main.set_focus();
+    // 再催一次 focus（部分 macOS 会话第一次会丢）
+    let _ = main.set_focus();
     Ok(())
 }
 

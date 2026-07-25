@@ -56,10 +56,53 @@ html.pet-mode #root {
   pointer-events: none;
 }
 
-/* 紧凑：仅圆头居中一点（窗口很小） */
+/* 紧凑：仅圆头 */
 .pet-compact .pet-avatar-btn {
   right: 8px;
   bottom: 8px;
+}
+
+/* 紧凑态「回主窗」角标 */
+.pet-home-fab {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  z-index: 30;
+  min-width: 36px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 2px solid #1a120c;
+  background: #ffd24a;
+  color: #1a120c;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 18px;
+  cursor: pointer;
+  box-shadow: 0 2px 0 #1a120c;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.pet-home-fab:hover {
+  background: #ffc020;
+}
+.pet-home-inline {
+  border: 2px solid #1a120c;
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 900;
+  background: #ffd24a;
+  color: #1a120c;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.pet-home-inline:hover {
+  background: #ffc020;
+}
+.pet-ghost-home {
+  font-weight: 900;
+  background: #fff8e0 !important;
 }
 
 /* —— 漫画对话框 —— */

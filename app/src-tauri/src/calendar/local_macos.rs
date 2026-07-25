@@ -454,29 +454,32 @@ pub fn update_event(id: &str, input: EventInput) -> Result<CalendarEvent, String
 }
 
 /// 生成删除事件的 JXA 脚本（shipped 入口与单测共用）。
+/// 整段包在 IIFE 内：`osascript -l JavaScript` 禁止顶层 `return`，
 /// 命中后必须 return 成功 JSON，禁止落到末尾 `throw event not found`。
 pub fn build_delete_event_script(id: &str) -> String {
     let id_esc = id.replace('\\', "\\\\").replace('\'', "\\'");
     format!(
         r#"
-        const App = Application('Calendar');
-        const target = '{id}';
-        let cals = [];
-        try {{ cals = App.calendars(); }} catch (e) {{ throw e; }}
-        for (let ci = 0; ci < cals.length; ci++) {{
-            const cal = cals[ci];
-            let list = [];
-            try {{ list = cal.events(); }} catch (e) {{ continue; }}
-            for (let i = 0; i < list.length; i++) {{
-                try {{
-                    if (String(list[i].uid()) === target) {{
-                        cal.events.splice(i, 1);
-                        return JSON.stringify({{ok:true, id: target}});
-                    }}
-                }} catch (x) {{}}
+        (function () {{
+            const App = Application('Calendar');
+            const target = '{id}';
+            let cals = [];
+            try {{ cals = App.calendars(); }} catch (e) {{ throw e; }}
+            for (let ci = 0; ci < cals.length; ci++) {{
+                const cal = cals[ci];
+                let list = [];
+                try {{ list = cal.events(); }} catch (e) {{ continue; }}
+                for (let i = 0; i < list.length; i++) {{
+                    try {{
+                        if (String(list[i].uid()) === target) {{
+                            cal.events.splice(i, 1);
+                            return JSON.stringify({{ok:true, id: target}});
+                        }}
+                    }} catch (x) {{}}
+                }}
             }}
-        }}
-        throw new Error('event not found');
+            throw new Error('event not found');
+        }})()
         "#,
         id = id_esc,
     )
@@ -626,28 +629,87 @@ mod tests {
             script.contains("uid-abc-123"),
             "script must embed target id: {script}"
         );
-        // 命中分支：splice 后必须 return，否则会落到 not found
-        assert!(
-            script.contains("return JSON.stringify")
-                || script.contains("return JSON.stringify({ok:true"),
-            "must return after successful delete, got: {script}"
-        );
+        // JXA: 顶层 return 是 SyntaxError — 必须包在 IIFE / function 内
+        let iife_open = script
+            .find("(function")
+            .or_else(|| script.find("function run"))
+            .expect("delete JXA must wrap body in IIFE or function run()");
+        let iife_close = script
+            .rfind("})()")
+            .or_else(|| script.rfind("run()"))
+            .expect("IIFE/run must be invoked");
         let ret_pos = script
             .find("return JSON.stringify")
-            .expect("return JSON.stringify after splice");
+            .expect("must return after successful delete");
         let splice_pos = script.find("splice").expect("splice");
         let throw_pos = script
             .find("throw new Error('event not found')")
             .expect("not-found throw at end");
         assert!(
-            splice_pos < ret_pos && ret_pos < throw_pos,
-            "control flow must be splice → return → (later) throw not found; positions splice={splice_pos} ret={ret_pos} throw={throw_pos}"
+            iife_open < ret_pos && ret_pos < iife_close,
+            "return must live inside function wrap; open={iife_open} ret={ret_pos} close={iife_close}\n{script}"
         );
-        // 确保 return 在同一匹配分支内（return 出现在 splice 之后、外层 throw 之前）
-        let between = &script[splice_pos..throw_pos];
         assert!(
-            between.contains("return"),
-            "return must sit between splice and final throw: {between}"
+            splice_pos < ret_pos && ret_pos < throw_pos && throw_pos < iife_close,
+            "control flow: splice → return → throw not found, all inside IIFE; splice={splice_pos} ret={ret_pos} throw={throw_pos} close={iife_close}"
+        );
+    }
+
+    /// 用 Node 模拟 JXA 形状：命中 uid 时 exit 0 且 stdout 含 ok；并证明非顶层 return（SyntaxError 会 fail）。
+    #[test]
+    fn delete_script_runs_ok_on_synthetic_match_via_node() {
+        let script = build_delete_event_script("uid-abc-123");
+        // Application mock：events() 返回列表，且 events.splice 可调用（JXA 形态）
+        let runner = format!(
+            r#"
+const targetUid = 'uid-abc-123';
+const arr = [{{ uid: () => targetUid }}];
+function eventsFn() {{ return arr; }}
+eventsFn.splice = function (i, n) {{ arr.splice(i, n); }};
+globalThis.Application = function () {{
+  return {{ calendars: () => [{{ events: eventsFn }}] }};
+}};
+let out;
+try {{
+  out = eval({script_json});
+}} catch (e) {{
+  if (e instanceof SyntaxError) {{
+    console.error('JXA_SYNTAX', e.message);
+    process.exit(1);
+  }}
+  console.error('RUNTIME', e && (e.message || e));
+  process.exit(2);
+}}
+if (typeof out !== 'string' || out.indexOf('ok') < 0 || out.indexOf(targetUid) < 0) {{
+  console.error('BAD_OUT', out);
+  process.exit(3);
+}}
+process.stdout.write(out);
+"#,
+            script_json = serde_json::to_string(&script).expect("serialize script")
+        );
+        let output = match std::process::Command::new("node")
+            .arg("-e")
+            .arg(&runner)
+            .output()
+        {
+            Ok(o) => o,
+            Err(e) => {
+                // CI 无 node 时跳过运行态，结构断言已在上一个测试覆盖
+                eprintln!("skip node delete-script run: {e}");
+                return;
+            }
+        };
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "synthetic delete script must exit 0 (ok payload); status={:?} stdout={stdout} stderr={stderr}",
+            output.status
+        );
+        assert!(
+            stdout.contains("ok") && stdout.contains("uid-abc-123"),
+            "expected ok JSON with id, got stdout={stdout}"
         );
     }
 

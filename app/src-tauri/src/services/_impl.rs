@@ -839,6 +839,12 @@ pub async fn suggest_entity_enrichment(
 }
 
 /// Apply enrichment: create/update persons & projects and wire links.
+///
+/// 规则：
+/// - 仅在用户确认调用后写入（suggest 不落库）
+/// - 新建人物/项目禁止空壳（仅姓名/仅项目名）
+/// - 已有档案：空字段可补；非空 how_to_work / cares_about / role_hint 不静默覆盖，新信息进 notes/流水
+/// - 风险/卡点去重追加
 pub fn apply_entity_enrichment(
     case_id: &str,
     enrich: EntityEnrichment,
@@ -863,26 +869,54 @@ pub fn apply_entity_enrichment(
             }
         }
 
+        let mut applied_person_names: Vec<String> = Vec::new();
+        let mut applied_project_names: Vec<String> = Vec::new();
+        let mut skipped_shells: Vec<String> = Vec::new();
+
         for item in &enrich.persons {
             let name = item.name.trim();
             if name.is_empty() {
                 continue;
             }
+            let exists = data.persons.iter().any(|p| p.name == name);
+            if !exists && !item.has_portrait_substance() {
+                skipped_shells.push(format!("人物「{name}」画像为空，未新建"));
+                continue;
+            }
             let person_id = if let Some(p) = data.persons.iter_mut().find(|p| p.name == name) {
+                // 已有档案：只补空字段，不静默覆盖
                 if !item.role_hint.is_empty() && p.role_hint.is_empty() {
                     p.role_hint = item.role_hint.clone();
                 }
                 if !item.how_to_work.is_empty() {
-                    p.how_to_work = item.how_to_work.clone();
+                    if p.how_to_work.is_empty() {
+                        p.how_to_work = item.how_to_work.clone();
+                    } else if p.how_to_work != item.how_to_work {
+                        p.append_update(
+                            &format!("合作偏好建议：{}", item.how_to_work.trim()),
+                            &now,
+                        );
+                    }
                 }
                 if !item.cares_about.is_empty() {
-                    p.cares_about = item.cares_about.clone();
+                    if p.cares_about.is_empty() {
+                        p.cares_about = item.cares_about.clone();
+                    } else if p.cares_about != item.cares_about {
+                        p.append_update(
+                            &format!("关心点建议：{}", item.cares_about.trim()),
+                            &now,
+                        );
+                    }
                 }
                 if !item.notes.is_empty() {
-                    p.notes = format!("{}\n{}", p.notes, item.notes).trim().to_string();
-                    p.append_update(&format!("画像更新：{}", item.notes), &now);
+                    if p.notes.is_empty() {
+                        p.notes = item.notes.clone();
+                    } else if !p.notes.contains(item.notes.trim()) {
+                        p.notes = format!("{}\n{}", p.notes, item.notes).trim().to_string();
+                    }
+                    p.append_update(&format!("画像更新：{}", item.notes.trim()), &now);
                 } else {
-                    p.append_update("画像已更新", &now);
+                    p.append_update("画像已更新（挂接/确认）", &now);
                 }
                 if item.link {
                     p.link_case(case_id, &now);
@@ -906,6 +940,7 @@ pub fn apply_entity_enrichment(
                 data.persons.push(p);
                 id
             };
+            applied_person_names.push(name.to_string());
             if item.link {
                 if let Some(c) = data.cases.iter_mut().find(|c| c.id == case_id) {
                     if !c.person_ids.contains(&person_id) {
@@ -921,6 +956,11 @@ pub fn apply_entity_enrichment(
             if name.is_empty() {
                 continue;
             }
+            let exists = data.projects.iter().any(|p| p.name == name);
+            if !exists && !item.has_context_substance() {
+                skipped_shells.push(format!("项目「{name}」上下文为空，未新建"));
+                continue;
+            }
             let project_id = if let Some(p) = data.projects.iter_mut().find(|p| p.name == name) {
                 if !item.goal_one_liner.is_empty() && p.goal_one_liner.is_empty() {
                     p.goal_one_liner = item.goal_one_liner.clone();
@@ -929,8 +969,9 @@ pub fn apply_entity_enrichment(
                     p.add_risk(r, &now);
                 }
                 for b in &item.blockers {
-                    if !b.trim().is_empty() && !p.blockers.iter().any(|x| x == b) {
-                        p.blockers.push(b.clone());
+                    let t = b.trim();
+                    if !t.is_empty() && !p.blockers.iter().any(|x| x == t) {
+                        p.blockers.push(t.to_string());
                     }
                 }
                 p.updated_at = now.clone();
@@ -940,8 +981,18 @@ pub fn apply_entity_enrichment(
                 p.id.clone()
             } else {
                 let mut p = Project::new(&new_id("project"), name, &item.goal_one_liner, &now);
-                p.risks = item.risks.clone();
-                p.blockers = item.blockers.clone();
+                p.risks = item
+                    .risks
+                    .iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                p.blockers = item
+                    .blockers
+                    .iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
                 if item.link {
                     p.link_case(case_id, &now);
                 }
@@ -949,6 +1000,7 @@ pub fn apply_entity_enrichment(
                 data.projects.push(p);
                 id
             };
+            applied_project_names.push(name.to_string());
             if item.link {
                 if let Some(c) = data.cases.iter_mut().find(|c| c.id == case_id) {
                     if !c.project_ids.contains(&project_id) {
@@ -961,23 +1013,27 @@ pub fn apply_entity_enrichment(
 
         // 清理已采纳同名候选，避免「待确认人物」残留
         if let Some(c) = data.cases.iter_mut().find(|c| c.id == case_id) {
-            let applied_names: Vec<String> = enrich
-                .persons
-                .iter()
-                .map(|p| p.name.trim().to_string())
-                .filter(|n| !n.is_empty())
-                .collect();
             c.person_candidates
-                .retain(|cand| !applied_names.iter().any(|n| n == &cand.name));
-            c.pipeline_note = if enrich.summary.is_empty() {
+                .retain(|cand| !applied_person_names.iter().any(|n| n == &cand.name));
+            let mut note = if enrich.summary.is_empty() {
                 format!(
                     "已应用人物/项目更新（+{}人 +{}项）",
-                    enrich.persons.len(),
-                    enrich.projects.len()
+                    applied_person_names.len(),
+                    applied_project_names.len()
                 )
             } else {
                 format!("已应用实体更新：{}", enrich.summary)
             };
+            if !applied_person_names.is_empty() {
+                note.push_str(&format!("；人物：{}", applied_person_names.join("、")));
+            }
+            if !applied_project_names.is_empty() {
+                note.push_str(&format!("；项目：{}", applied_project_names.join("、")));
+            }
+            if !skipped_shells.is_empty() {
+                note.push_str(&format!("；跳过：{}", skipped_shells.join("；")));
+            }
+            c.pipeline_note = note;
             c.updated_at = now;
         }
 
@@ -3857,7 +3913,23 @@ mod tests {
             assert!(c2.person_ids.contains(&liu.id));
             assert!(liu.case_ids.contains(&c.id));
             let zhang = get_person(&person.id).unwrap();
-            assert!(zhang.how_to_work.contains("enrich") || zhang.notes.contains("enrich"));
+            // 已有 how_to_work（本测前一步已改为「改成先对齐再排期」）不静默覆盖
+            assert_eq!(zhang.how_to_work, "改成先对齐再排期");
+            assert!(
+                !zhang.how_to_work.contains("enrich后合作"),
+                "enrich how_to_work must not clobber: {}",
+                zhang.how_to_work
+            );
+            assert!(
+                zhang.notes.contains("enrich")
+                    || zhang
+                        .candidate_updates
+                        .iter()
+                        .any(|u| u.contains("enrich") || u.contains("合作偏好")),
+                "enrich must leave trail without clobbering: notes={} updates={:?}",
+                zhang.notes,
+                zhang.candidate_updates
+            );
 
             // unlink 双向
             let c3 = unlink_person_from_case(&c.id, &liu.id).unwrap();
@@ -3893,6 +3965,166 @@ mod tests {
             assert!(data.persons.iter().any(|p| p.id == person.id));
             assert!(!data.persons.iter().any(|p| p.id == liu.id));
             assert!(!data.projects.iter().any(|p| p.id == project.id));
+        });
+    }
+
+    /// 人事物沉淀闭环：有材料 case → offline suggest 等价 enrich → apply → list/get 可见非空壳档案并挂接。
+    /// 同时断言空壳新建被拒绝，已有档案字段不被静默覆盖。
+    #[test]
+    fn sediment_suggest_apply_roundtrip_rejects_empty_shell() {
+        with_temp_env(|| {
+            let mats = vec![Material {
+                id: "m1".into(),
+                kind: "chat".into(),
+                raw: "张伟催凤凰项目本周交付，还要抄送刘总".into(),
+                parsed: Some("other".into()),
+                local_only: true,
+            }];
+            let c = create_rescue_case(
+                "老板侧催进度，项目卡住了".into(),
+                mats.clone(),
+                Some("被催".into()),
+            )
+            .unwrap();
+            // 先有一份已确认档案（模拟用户历史），apply 不得抹掉 how_to_work
+            let existing = create_person_manual(
+                "张伟".into(),
+                "接口人".into(),
+                "要书面确认".into(),
+                "排期".into(),
+                "历史备注".into(),
+            )
+            .unwrap();
+            link_person_to_case(&c.id, &existing.id).unwrap();
+
+            // 空壳新建必须被跳过
+            let shell = EntityEnrichment {
+                persons: vec![PersonEnrichItem {
+                    name: "空壳人".into(),
+                    role_hint: String::new(),
+                    how_to_work: String::new(),
+                    cares_about: String::new(),
+                    notes: String::new(),
+                    link: true,
+                }],
+                projects: vec![ProjectEnrichItem {
+                    name: "空壳项目".into(),
+                    goal_one_liner: String::new(),
+                    risks: vec![],
+                    blockers: vec![],
+                    link: true,
+                }],
+                case_user_notes: String::new(),
+                summary: "shell".into(),
+            };
+            let (c_shell, _) = apply_entity_enrichment(&c.id, shell).unwrap();
+            assert!(
+                !list_persons().unwrap().iter().any(|p| p.name == "空壳人"),
+                "empty person shell must not create"
+            );
+            assert!(
+                !list_projects().unwrap().iter().any(|p| p.name == "空壳项目"),
+                "empty project shell must not create"
+            );
+            assert!(
+                c_shell.pipeline_note.contains("跳过") || c_shell.pipeline_note.contains("空"),
+                "pipeline should mention skip: {}",
+                c_shell.pipeline_note
+            );
+
+            // shipped offline suggest path（无 Key 时 suggest_entity_enrichment 同源）
+            let mats_text: Vec<String> = mats.iter().map(|m| m.raw.clone()).collect();
+            let enrich = parse::offline_entity_enrichment(&c.input, &c.goal, &mats_text);
+            assert!(
+                enrich.persons.iter().any(|p| p.has_portrait_substance()),
+                "offline persons should carry portrait fields: {:?}",
+                enrich.persons
+            );
+
+            // 手工补全有实质的项目 + 刘总（若 offline 未带）
+            let mut enrich = enrich;
+            if !enrich.persons.iter().any(|p| p.name == "刘总") {
+                enrich.persons.push(PersonEnrichItem {
+                    name: "刘总".into(),
+                    role_hint: "上级".into(),
+                    how_to_work: "要结论".into(),
+                    cares_about: "风险可控".into(),
+                    notes: "需抄送对齐".into(),
+                    link: true,
+                });
+            }
+            if !enrich.projects.iter().any(|p| p.name.contains("凤凰")) {
+                enrich.projects.push(ProjectEnrichItem {
+                    name: "凤凰项目".into(),
+                    goal_one_liner: "本周可交付范围".into(),
+                    risks: vec!["排期紧".into()],
+                    blockers: vec!["需求未锁".into()],
+                    link: true,
+                });
+            }
+            // 对张伟：尝试覆盖 how_to_work —— 应保留原「要书面确认」
+            enrich.persons.push(PersonEnrichItem {
+                name: "张伟".into(),
+                role_hint: "应被忽略因已有角色".into(),
+                how_to_work: "试图覆盖合作方式".into(),
+                cares_about: String::new(),
+                notes: "沉淀补充：催交付".into(),
+                link: true,
+            });
+            enrich.summary = "沉淀闭环".into();
+
+            let (c2, _) = apply_entity_enrichment(&c.id, enrich).unwrap();
+            assert!(
+                c2.person_ids.len() >= 2,
+                "case should link 张伟+刘总: {:?}",
+                c2.person_ids
+            );
+            assert!(!c2.project_ids.is_empty(), "project linked: {:?}", c2.project_ids);
+
+            let zhang = get_person(&existing.id).unwrap();
+            assert_eq!(zhang.how_to_work, "要书面确认", "must not clobber existing how_to_work");
+            assert_eq!(zhang.role_hint, "接口人");
+            assert!(
+                zhang.notes.contains("沉淀补充") || zhang.notes.contains("催交付"),
+                "notes should absorb new insight: {}",
+                zhang.notes
+            );
+            assert!(zhang.case_ids.contains(&c.id));
+
+            let liu = list_persons()
+                .unwrap()
+                .into_iter()
+                .find(|p| p.name == "刘总")
+                .expect("刘总 created with substance");
+            assert!(!liu.role_hint.is_empty() || !liu.how_to_work.is_empty());
+            assert!(c2.person_ids.contains(&liu.id));
+            assert!(liu.case_ids.contains(&c.id));
+            let liu_d = get_person_detail(&liu.id).unwrap();
+            assert!(liu_d.related_cases.iter().any(|x| x.id == c.id));
+
+            let phoenix = list_projects()
+                .unwrap()
+                .into_iter()
+                .find(|p| p.name.contains("凤凰"))
+                .expect("凤凰项目 created");
+            assert!(
+                !phoenix.goal_one_liner.is_empty()
+                    || !phoenix.risks.is_empty()
+                    || !phoenix.blockers.is_empty(),
+                "project must not be empty shell: {:?}",
+                phoenix
+            );
+            assert!(c2.project_ids.contains(&phoenix.id));
+            let pr_d = get_project_detail(&phoenix.id).unwrap();
+            assert!(pr_d.related_cases.iter().any(|x| x.id == c.id));
+
+            assert!(
+                c2.pipeline_note.contains("沉淀")
+                    || c2.pipeline_note.contains("刘总")
+                    || c2.pipeline_note.contains("凤凰"),
+                "pipeline note names applied entities: {}",
+                c2.pipeline_note
+            );
         });
     }
 }

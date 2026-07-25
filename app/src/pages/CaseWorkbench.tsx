@@ -36,6 +36,11 @@ import type { Case, EntityEnrichment, Fact, Route } from '../lib/types';
 import { busyStageLabel, type WorkbenchStage } from '../lib/busyStage';
 import { judgeForUi, speechForUi } from '../lib/adviceUi';
 import { analyzeGate, canAutoGenerateAdvice } from '../lib/caseStatus';
+import {
+  filterEnrichForApply,
+  personEnrichPreviewLine,
+  projectEnrichPreviewLine,
+} from '../lib/enrichUi';
 import { pipelineNoteForUi, pipelineNoteIsLocalFallback } from '../lib/pipelineNoteUi';
 import { MageAvatar, MageBubble } from '../components/MageAvatar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -705,7 +710,7 @@ export function CaseWorkbench({
               <section className="panel asset-enrich-panel" style={{ maxWidth: 620 }}>
                 <h2>资产与关系</h2>
                 <p className="muted small" style={{ marginTop: 0 }}>
-                  建议预览后点「采纳」才会写入人物/项目并挂到本事情。
+                  先「生成建议」预览，点「采纳并挂接」才写入本地人物/项目。空壳（仅姓名）会跳过；已有画像字段不会被静默覆盖。
                 </p>
                 <div className="row-actions" style={{ marginTop: 8 }}>
                   <Btn
@@ -732,23 +737,33 @@ export function CaseWorkbench({
                       size="sm"
                       variant="primary"
                       disabled={busy}
-                      onClick={() =>
-                        runAsset(enrich.summary || '已应用实体更新', async () => {
-                          const filtered: EntityEnrichment = {
-                            ...enrich,
-                            persons: (enrich.persons || []).filter(
-                              (_, i) => !enrichOff.has(`p-${i}`),
-                            ),
-                            projects: (enrich.projects || []).filter(
-                              (_, i) => !enrichOff.has(`pr-${i}`),
-                            ),
-                          };
-                          const [next] = await applyEntityEnrichment(id, filtered);
+                      onClick={() => {
+                        const { ready, skipped } = filterEnrichForApply(enrich, enrichOff);
+                        if (
+                          (ready.persons || []).length === 0 &&
+                          (ready.projects || []).length === 0 &&
+                          !(ready.caseUserNotes || '').trim()
+                        ) {
+                          flash(
+                            skipped.length
+                              ? `无可写入项（${skipped.join('；')}）`
+                              : '请先勾选有画像/上下文的建议',
+                          );
+                          return;
+                        }
+                        const msg =
+                          ready.summary ||
+                          `已挂接 ${ready.persons?.length || 0} 人 · ${ready.projects?.length || 0} 项`;
+                        void runAsset(msg, async () => {
+                          const [next] = await applyEntityEnrichment(id, ready);
                           setEnrich(null);
                           setEnrichOff(new Set());
+                          if (skipped.length) {
+                            flash(`${msg}；跳过：${skipped.join('；')}`);
+                          }
                           return next;
-                        })
-                      }
+                        });
+                      }}
                     >
                       采纳并挂接
                     </Btn>
@@ -762,7 +777,7 @@ export function CaseWorkbench({
                 {enrich && (
                   <div className="enrich-preview">
                     <p className="muted" style={{ fontWeight: 600 }}>
-                      {enrich.summary || '（无摘要）'}（可逐条勾选，未勾选项不写入）
+                      {enrich.summary || '（无摘要）'}（可逐条勾选；空壳将跳过，未勾选不写入）
                     </p>
                     {(enrich.persons || []).map((p, i) => (
                       <label
@@ -770,7 +785,7 @@ export function CaseWorkbench({
                         className="enrich-item"
                         style={{
                           display: 'flex',
-                          alignItems: 'center',
+                          alignItems: 'flex-start',
                           gap: 6,
                           fontSize: 13,
                           fontWeight: 600,
@@ -786,11 +801,7 @@ export function CaseWorkbench({
                             setEnrichOff(next);
                           }}
                         />
-                        <span>
-                          人物 {p.name}
-                          {p.roleHint ? ` · ${p.roleHint}` : ''}
-                          {p.link === false ? '（不挂）' : '（挂接）'}
-                        </span>
+                        <span>{personEnrichPreviewLine(p)}</span>
                       </label>
                     ))}
                     {(enrich.projects || []).map((p, i) => (
@@ -799,7 +810,7 @@ export function CaseWorkbench({
                         className="enrich-item"
                         style={{
                           display: 'flex',
-                          alignItems: 'center',
+                          alignItems: 'flex-start',
                           gap: 6,
                           fontSize: 13,
                           fontWeight: 600,
@@ -815,12 +826,13 @@ export function CaseWorkbench({
                             setEnrichOff(next);
                           }}
                         />
-                        <span>
-                          项目 {p.name}
-                          {p.goalOneLiner ? ` · ${p.goalOneLiner}` : ''}
-                        </span>
+                        <span>{projectEnrichPreviewLine(p)}</span>
                       </label>
                     ))}
+                    {(enrich.persons || []).length === 0 &&
+                      (enrich.projects || []).length === 0 && (
+                        <p className="muted small">未识别到人物/项目，可补材料后重试。</p>
+                      )}
                   </div>
                 )}
               </section>

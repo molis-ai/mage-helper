@@ -44,8 +44,13 @@ import {
   normalizeGuide,
 } from './src/lib/calendarConnect.ts';
 import { pipelineNoteForUi, pipelineNoteIsLocalFallback } from './src/lib/pipelineNoteUi.ts';
-import { canAutoGenerateAdvice, needsUserConfirm } from './src/lib/caseStatus.ts';
-import { speechForUi, strategyForUi } from './src/lib/adviceUi.ts';
+import { analyzeGate, canAutoGenerateAdvice, needsUserConfirm } from './src/lib/caseStatus.ts';
+import { judgeForUi, speechForUi, strategyForUi } from './src/lib/adviceUi.ts';
+import {
+  filterEnrichForApply,
+  personEnrichHasSubstance,
+  projectEnrichHasSubstance,
+} from './src/lib/enrichUi.ts';
 
 // 可抄话与策略不得整段同文
 {
@@ -53,12 +58,13 @@ import { speechForUi, strategyForUi } from './src/lib/adviceUi.ts';
     '先停一下，我现在带着气，不想因为这股气说错话。给你 48 小时，我自己先把这事拆开看清楚。';
   const a = { judge: same, speech: same, steps: [same], caution: '' };
   assert.equal(speechForUi(a), same);
+  assert.equal(judgeForUi(a), '');
   const st = strategyForUi(a);
   assert.ok(!st.includes('带着气') || st.startsWith('策略'), 'strategy=' + st);
   assert.notEqual(st.trim(), same.trim());
 }
 
-// 拆局后禁止因 goal 抢跑：仅 need_action 可自动给方案
+// 拆局后禁止因 goal 抢跑：仅 need_action 可自动给方案；analyzeGate 与三端共用
 {
   assert.equal(canAutoGenerateAdvice('need_action'), true);
   assert.equal(canAutoGenerateAdvice('need_input'), false);
@@ -66,6 +72,33 @@ import { speechForUi, strategyForUi } from './src/lib/adviceUi.ts';
   assert.equal(needsUserConfirm('need_input'), true);
   assert.equal(needsUserConfirm('need_intent'), true);
   assert.equal(needsUserConfirm('need_action'), false);
+  assert.equal(analyzeGate({ status: 'need_input' }), 'need_input');
+  assert.equal(analyzeGate({ status: 'need_intent' }), 'need_intent');
+  assert.equal(analyzeGate({ status: 'need_action', goal: 'x' }), 'auto_advice');
+  assert.equal(analyzeGate({ status: 'draft', needsIntent: true, goal: '' }), 'need_intent');
+  assert.equal(analyzeGate({ status: 'waiting' }), 'passthrough');
+}
+
+// 沉淀：空壳检测 + 勾选过滤
+{
+  assert.equal(personEnrichHasSubstance({ name: '张' }), false);
+  assert.equal(personEnrichHasSubstance({ name: '张', roleHint: '老板' }), true);
+  assert.equal(projectEnrichHasSubstance({ name: '凤' }), false);
+  assert.equal(projectEnrichHasSubstance({ name: '凤', goalOneLiner: '交付' }), true);
+  const { ready, skipped } = filterEnrichForApply(
+    {
+      persons: [
+        { name: '空', roleHint: '' },
+        { name: '满', roleHint: '产品', howToWork: '要数据' },
+      ],
+      projects: [{ name: '空项' }],
+      summary: 't',
+    },
+    new Set(['p-1']),
+  );
+  assert.equal(ready.persons.length, 1);
+  assert.equal(ready.persons[0].name, '空');
+  assert.ok(skipped.some((s) => s.includes('空')));
 }
 
 // pipeline note 用户可读：藏起 Tool / 模型 id

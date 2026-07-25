@@ -45,6 +45,16 @@ pub struct PersonEnrichItem {
     pub link: bool,
 }
 
+impl PersonEnrichItem {
+    /// 新建档案至少要有一类画像字段，禁止只写姓名的空壳。
+    pub fn has_portrait_substance(&self) -> bool {
+        !self.role_hint.trim().is_empty()
+            || !self.how_to_work.trim().is_empty()
+            || !self.cares_about.trim().is_empty()
+            || !self.notes.trim().is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectEnrichItem {
@@ -59,8 +69,48 @@ pub struct ProjectEnrichItem {
     pub link: bool,
 }
 
+impl ProjectEnrichItem {
+    /// 新建项目至少要有目标 / 风险 / 卡点之一。
+    pub fn has_context_substance(&self) -> bool {
+        !self.goal_one_liner.trim().is_empty()
+            || self.risks.iter().any(|r| !r.trim().is_empty())
+            || self.blockers.iter().any(|b| !b.trim().is_empty())
+    }
+}
+
 fn default_true_enrich() -> bool {
     true
+}
+
+#[cfg(test)]
+mod enrich_substance_tests {
+    use super::*;
+
+    #[test]
+    fn empty_name_only_person_and_project_lack_substance() {
+        assert!(!PersonEnrichItem {
+            name: "张三".into(),
+            ..Default::default()
+        }
+        .has_portrait_substance());
+        assert!(PersonEnrichItem {
+            name: "张三".into(),
+            role_hint: "老板".into(),
+            ..Default::default()
+        }
+        .has_portrait_substance());
+        assert!(!ProjectEnrichItem {
+            name: "凤凰".into(),
+            ..Default::default()
+        }
+        .has_context_substance());
+        assert!(ProjectEnrichItem {
+            name: "凤凰".into(),
+            goal_one_liner: "Q3 交付".into(),
+            ..Default::default()
+        }
+        .has_context_substance());
+    }
 }
 
 /// 一次发给 LLM 的最小必要摘要（出域知情 / 可审计）

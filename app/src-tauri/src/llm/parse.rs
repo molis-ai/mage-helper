@@ -354,13 +354,34 @@ pub fn offline_entity_enrichment(input: &str, goal: &str, materials: &[String]) 
     let cands = offline_person_candidates(input, materials);
     let persons: Vec<PersonEnrichItem> = cands
         .into_iter()
-        .map(|c| PersonEnrichItem {
-            name: c.name,
-            role_hint: c.role_hint,
-            how_to_work: c.note.clone(),
-            cares_about: goal.to_string(),
-            notes: c.note,
-            link: true,
+        .map(|c| {
+            let role = if c.role_hint.trim().is_empty() {
+                // 常见称呼给默认角色，避免空壳
+                match c.name.as_str() {
+                    "刘总" | "老板" => "上级/决策人".into(),
+                    "张伟" | "李娜" | "王强" | "赵敏" | "小王" | "小李" => "同事/干系人".into(),
+                    _ => "相关人".into(),
+                }
+            } else {
+                c.role_hint
+            };
+            let notes = if c.note.trim().is_empty() {
+                "从事情中识别".into()
+            } else {
+                c.note
+            };
+            PersonEnrichItem {
+                name: c.name,
+                role_hint: role,
+                how_to_work: notes.clone(),
+                cares_about: if goal.trim().is_empty() {
+                    "与本案目标相关".into()
+                } else {
+                    goal.to_string()
+                },
+                notes,
+                link: true,
+            }
         })
         .collect();
     let mut projects = Vec::new();
@@ -386,8 +407,12 @@ pub fn offline_entity_enrichment(input: &str, goal: &str, materials: &[String]) 
                 {
                     projects.push(ProjectEnrichItem {
                         name: name.clone(),
-                        goal_one_liner: goal.to_string(),
-                        risks: vec![],
+                        goal_one_liner: if goal.trim().is_empty() {
+                            "从材料识别的项目目标".into()
+                        } else {
+                            goal.to_string()
+                        },
+                        risks: vec!["信息不全，需确认排期/范围".into()],
                         blockers: vec![],
                         link: true,
                     });

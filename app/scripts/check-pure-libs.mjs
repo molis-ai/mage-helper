@@ -45,6 +45,18 @@ import {
 } from './src/lib/calendarConnect.ts';
 import { pipelineNoteForUi, pipelineNoteIsLocalFallback } from './src/lib/pipelineNoteUi.ts';
 import { canAutoGenerateAdvice, needsUserConfirm } from './src/lib/caseStatus.ts';
+import { speechForUi, strategyForUi } from './src/lib/adviceUi.ts';
+
+// 可抄话与策略不得整段同文
+{
+  const same =
+    '先停一下，我现在带着气，不想因为这股气说错话。给你 48 小时，我自己先把这事拆开看清楚。';
+  const a = { judge: same, speech: same, steps: [same], caution: '' };
+  assert.equal(speechForUi(a), same);
+  const st = strategyForUi(a);
+  assert.ok(!st.includes('带着气') || st.startsWith('策略'), 'strategy=' + st);
+  assert.notEqual(st.trim(), same.trim());
+}
 
 // 拆局后禁止因 goal 抢跑：仅 need_action 可自动给方案
 {

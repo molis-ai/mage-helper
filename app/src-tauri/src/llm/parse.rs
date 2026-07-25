@@ -120,13 +120,14 @@ pub fn parse_advice_json(raw: &str) -> Result<Advice, String> {
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| "advice missing speech".to_string())?;
     let judge = raw.judge.unwrap_or_default();
-    Ok(Advice {
+    let advice = Advice {
         judge,
         speech,
         steps: raw.steps.unwrap_or_default(),
         branches: raw.branches.unwrap_or_default(),
         caution: raw.caution.unwrap_or_default(),
-    })
+    };
+    Ok(crate::domain::sanitize_advice(advice))
 }
 
 pub fn parse_share_json(raw: &str) -> Result<(String, String, String), String> {
@@ -206,10 +207,10 @@ pub fn offline_advice(goal: &str, input: &str) -> Advice {
     } else {
         goal.trim()
     };
-    Advice {
+    crate::domain::sanitize_advice(Advice {
         judge: format!("围绕目标「{g}」，先对齐事实再给可抄方案。"),
         speech: format!(
-            "关于这件事，我想先确认目标是{g}。基于目前情况：{}。我建议我们先对齐范围和截止时间，再定下一步。",
+            "想先跟你对齐：目标按「{g}」来，目前情况是「{}」。方便说下你最关心的点和时间要求吗？",
             input.trim().chars().take(40).collect::<String>()
         ),
         steps: vec![
@@ -222,7 +223,7 @@ pub fn offline_advice(goal: &str, input: &str) -> Advice {
             "若对方同意：书面确认结论".into(),
         ],
         caution: "不替对方做决定；信息不全时先问再承诺。".into(),
-    }
+    })
 }
 
 pub fn offline_rewrite_speech(speech: &str, style: &str) -> String {

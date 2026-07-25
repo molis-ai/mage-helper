@@ -43,11 +43,83 @@ pub struct Fact {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Advice {
+    /// 写给用户看的局势判断（不是发给对方的话）
     pub judge: String,
+    /// 用户可直接复制、发给职场对方的话术
     pub speech: String,
     pub steps: Vec<String>,
     pub branches: Vec<String>,
     pub caution: String,
+}
+
+fn similar_blob(a: &str, b: &str) -> bool {
+    let a = a.trim();
+    let b = b.trim();
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    if a == b {
+        return true;
+    }
+    let head: String = a.chars().take(36).collect();
+    !head.is_empty() && (b.starts_with(&head) || a.starts_with(&b.chars().take(36).collect::<String>()))
+}
+
+/// 清洗方案字段：speech=可发给对方；judge/steps=给用户；禁止三字段同文复读。
+pub fn sanitize_advice(mut a: Advice) -> Advice {
+    a.speech = a.speech.trim().to_string();
+    a.judge = a.judge.trim().to_string();
+    a.caution = a.caution.trim().to_string();
+    a.steps = a
+        .steps
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    a.branches = a
+        .branches
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    // judge 整段等于/包含 speech → 改成给用户看的短判断
+    if similar_blob(&a.judge, &a.speech) {
+        a.judge = "先对齐事实再开口；下面「可抄话」是发给对方的，步骤是你自己的动作。".into();
+    }
+
+    // steps 里整段复读 speech → 丢掉
+    a.steps
+        .retain(|s| !similar_blob(s, &a.speech) && s.chars().count() < a.speech.chars().count().saturating_mul(9) / 10 + 20);
+
+    if a.steps.is_empty() {
+        a.steps = vec![
+            "确认对方真实诉求（一句话）".into(),
+            "发出可抄话，或约短会对齐".into(),
+            "约定下一次同步点".into(),
+        ];
+    }
+
+    // speech 像「对自己/系统说」的元旁白：压成可发给对方的澄清话
+    let meta = a.speech.contains("我现在带着气")
+        || a.speech.contains("带着气")
+        || a.speech.contains("拆开看清楚")
+        || a.speech.contains("用证据说话")
+        || a.speech.contains("这之前我不会回他")
+        || (a.speech.contains("我自己先") && a.speech.contains("小时"));
+    if meta {
+        if a.caution.is_empty() {
+            a.caution = "信息未齐前先稳住节奏，别带着气硬回。".into();
+        }
+        a.speech =
+            "想先跟你对齐一下：目前卡点是什么、期望我这边怎么配合？我整理清楚后再约你一次说透。"
+                .into();
+        if a.judge.contains("可抄话是发给对方") || a.judge.starts_with("先对齐") {
+            a.judge = "材料还不全。可抄话是向对方要对齐，不是自言自语；补信息后再改硬话。".into();
+        }
+    }
+
+    a
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -969,6 +1041,23 @@ mod tests {
         assert_eq!(g.need_action.len(), 1);
         assert_eq!(g.waiting.len(), 1);
         assert_eq!(g.recently_resolved.len(), 1);
+    }
+
+    #[test]
+    fn sanitize_advice_splits_speech_and_strategy() {
+        let mono = "先停一下，我现在带着气，不想因为这股气说错话。给你 48 小时，我自己先把这事拆开看清楚。".to_string();
+        let a = sanitize_advice(Advice {
+            judge: mono.clone(),
+            speech: mono.clone(),
+            steps: vec![mono.clone()],
+            branches: vec![],
+            caution: String::new(),
+        });
+        assert_ne!(a.judge, a.speech);
+        assert!(!a.steps.iter().any(|s| s == &mono));
+        assert!(!a.speech.is_empty());
+        // 元旁白应被压成可发给对方的短句
+        assert!(!a.speech.contains("带着气"));
     }
 
     #[test]

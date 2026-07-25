@@ -12,6 +12,7 @@ import {
   setCaseGoal,
   updateCaseFacts,
 } from '../lib/ipc';
+import { speechForUi, strategyForUi } from '../lib/adviceUi';
 import { pipelineNoteForUi } from '../lib/pipelineNoteUi';
 import type { Case, Fact } from '../lib/types';
 import './PetApp.css';
@@ -326,12 +327,8 @@ export function PetApp() {
     }
   };
 
-  const speech = result?.advice?.speech?.trim() || '';
-  const judge = result?.advice?.judge?.trim() || '';
-  const steps = result?.advice?.steps || [];
-  const strategy = [judge, ...steps.map((s, i) => `${i + 1}. ${s}`)]
-    .filter(Boolean)
-    .join('\n');
+  const speech = speechForUi(result?.advice);
+  const strategy = strategyForUi(result?.advice);
 
   const onCopy = async (label: string, text: string) => {
     if (!text) return;
@@ -710,7 +707,7 @@ export function PetApp() {
                 </div>
                 <div className="pet-block">
                   <div className="pet-block-head">
-                    <span>策略建议</span>
+                    <span>策略建议（给你自己）</span>
                     <button
                       type="button"
                       className="pet-copy"
@@ -720,17 +717,9 @@ export function PetApp() {
                       复制
                     </button>
                   </div>
-                  {judge && <p className="pet-judge">{judge}</p>}
-                  {steps.length > 0 && (
-                    <ol className="pet-steps">
-                      {steps.map((s, i) => (
-                        <li key={i}>{s}</li>
-                      ))}
-                    </ol>
-                  )}
-                  {!judge && steps.length === 0 && (
-                    <p className="pet-judge muted">（暂无策略）</p>
-                  )}
+                  <p className="pet-judge" style={{ whiteSpace: 'pre-wrap' }}>
+                    {strategy || '（暂无策略）'}
+                  </p>
                 </div>
                 <button
                   type="button"

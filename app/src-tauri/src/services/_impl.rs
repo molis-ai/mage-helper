@@ -1223,12 +1223,13 @@ pub async fn generate_advice(
     let (advice, note) =
         match try_llm_advice(state, provider.as_deref(), model.as_deref(), &case, &tone).await
         {
-            Ok(pair) => pair,
+            Ok((a, n)) => (crate::domain::sanitize_advice(a), n),
             Err(e) => {
                 let selected = offline_skills_for_case(&case);
                 let skill_note = skills::route_summary(&selected);
                 let mut a = skills::offline_advice_from_skills(&case.goal, &case.input, &selected);
                 a.speech = apply_speech_tone(&a.speech, &tone);
+                a = crate::domain::sanitize_advice(a);
                 (
                     a,
                     format!(
@@ -1401,7 +1402,7 @@ pub async fn revise_case_with_reply(
     {
         Ok((a, note)) => {
             case.pipeline_note = format!("{note} · 已根据新回复更新（目标未变）");
-            a
+            crate::domain::sanitize_advice(a)
         }
         Err(_) => {
             let selected = offline_skills_for_case(&case);
@@ -1416,7 +1417,7 @@ pub async fn revise_case_with_reply(
                 "{} · 已根据新回复更新（目标未变·本地）",
                 skills::route_summary(&selected)
             );
-            a
+            crate::domain::sanitize_advice(a)
         }
     };
     apply_reply_revision(&mut case, advice, &now_iso()).map_err(|e| e.to_string())?;

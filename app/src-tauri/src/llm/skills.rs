@@ -455,44 +455,40 @@ pub fn offline_advice_from_skills(
     let names: Vec<&str> = selected.iter().map(|c| c.name).collect();
     let primary = selected.first().copied();
     let judge = format!(
-        "围绕「{g}」，按已加载技能 {} 对齐事实再给可抄方案。",
-        names.join("、")
+        "目标是「{g}」。材料还粗，先对齐再硬承诺。参考：{}。",
+        if names.is_empty() {
+            "常规拆局".into()
+        } else {
+            names.join("、")
+        }
     );
     let mut steps: Vec<String> = selected
         .iter()
         .take(3)
-        .map(|c| {
-            let first = c.output.split('｜').next().unwrap_or(c.output);
-            format!("【{}】{}", c.name, first.chars().take(48).collect::<String>())
-        })
+        .map(|c| format!("按「{}」想清楚再开口", c.name))
         .collect();
     if steps.len() < 2 {
         steps.push("确认对方真实诉求（一句话）".into());
         steps.push("给出边界清晰的方案或时间表".into());
     }
+    // speech：可直接发给对方的澄清/对齐（不是内心独白）
     let speech = format!(
-        "关于这件事，我想先确认目标是{g}。基于目前情况：{}。建议我们先对齐真实问题和下一步。",
-        input.trim().chars().take(40).collect::<String>()
+        "想先跟你对齐一下：关于「{}」，你那边最卡的点是什么？我按「{g}」准备一版，我们约个短会一次说清。",
+        input.trim().chars().take(28).collect::<String>()
     );
     let caution = primary
-        .map(|c| {
-            format!(
-                "{} —— {}",
-                c.name,
-                c.thinking.chars().take(100).collect::<String>()
-            )
-        })
+        .map(|c| format!("注意：{} 时别替对方做决定。", c.name))
         .unwrap_or_else(|| "不替对方做决定；信息不全时先问再承诺。".into());
-    crate::domain::Advice {
+    crate::domain::sanitize_advice(crate::domain::Advice {
         judge,
         speech,
         steps,
         branches: vec![
-            "若对方加压：重申约束，给替代方案与 buffer".into(),
+            "若对方加压：重申约束，给替代方案".into(),
             "若对方同意：书面确认结论与下一步".into(),
         ],
         caution,
-    }
+    })
 }
 
 #[cfg(test)]

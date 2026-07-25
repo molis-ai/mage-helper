@@ -44,6 +44,17 @@ import {
   normalizeGuide,
 } from './src/lib/calendarConnect.ts';
 import { pipelineNoteForUi, pipelineNoteIsLocalFallback } from './src/lib/pipelineNoteUi.ts';
+import { canAutoGenerateAdvice, needsUserConfirm } from './src/lib/caseStatus.ts';
+
+// 拆局后禁止因 goal 抢跑：仅 need_action 可自动给方案
+{
+  assert.equal(canAutoGenerateAdvice('need_action'), true);
+  assert.equal(canAutoGenerateAdvice('need_input'), false);
+  assert.equal(canAutoGenerateAdvice('need_intent'), false);
+  assert.equal(needsUserConfirm('need_input'), true);
+  assert.equal(needsUserConfirm('need_intent'), true);
+  assert.equal(needsUserConfirm('need_action'), false);
+}
 
 // pipeline note 用户可读：藏起 Tool / 模型 id
 {

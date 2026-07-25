@@ -34,6 +34,7 @@ import {
 } from '../lib/ipc';
 import type { Case, EntityEnrichment, Fact, Route } from '../lib/types';
 import { busyStageLabel, type WorkbenchStage } from '../lib/busyStage';
+import { canAutoGenerateAdvice } from '../lib/caseStatus';
 import { pipelineNoteForUi, pipelineNoteIsLocalFallback } from '../lib/pipelineNoteUi';
 import { MageAvatar, MageBubble } from '../components/MageAvatar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -323,7 +324,8 @@ export function CaseWorkbench({
         { status: 'confirmed', text: factDraft.trim() },
       ];
       let next = await updateCaseFacts(id, facts);
-      if (next.status === 'need_action' || next.goal) {
+      // 仅状态就绪才出方案，避免 need_input 时因 goal 抢跑
+      if (canAutoGenerateAdvice(next.status)) {
         setStage('advice');
         next = await generateAdvice(id, next.goal || goalDraft, provider, model);
       }
@@ -345,7 +347,7 @@ export function CaseWorkbench({
     setBusy(true);
     try {
       let next = await updateCaseFacts(id, facts);
-      if (!facts.some((f) => f.status === 'missing') && next.goal) {
+      if (canAutoGenerateAdvice(next.status)) {
         next = await generateAdvice(id, next.goal, provider, model);
       }
       setC(next);
@@ -383,12 +385,14 @@ export function CaseWorkbench({
     setStage('analyze');
     try {
       let next = await analyzeCase(id, provider, model);
-      if (next.status === 'need_action' || next.goal) {
+      // 待补充 / 待确认意图停住；仅 need_action 自动给方案
+      if (canAutoGenerateAdvice(next.status)) {
         setStage('advice');
         next = await generateAdvice(id, next.goal || null, provider, model);
       }
       setC(next);
       setSpeechDraft(next.advice?.speech || '');
+      if (next.status === 'need_input') setDock('fact');
       flash('已重拆');
     } catch (e) {
       setErr(String(e));

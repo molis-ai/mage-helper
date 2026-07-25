@@ -394,6 +394,18 @@ select:not(.select-native-sr) {
   min-height: 0;
   overflow-y: auto;
 }
+.nav-section {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #3d3028;
+}
+.nav-section-tail {
+  margin-top: auto;
+  padding-bottom: 4px;
+}
 .nav-item {
   display: flex;
   align-items: center;
@@ -2070,14 +2082,23 @@ select:not(.select-native-sr) {
   font-weight: 800;
 }
 
-/* 左侧「系统」分区标签 */
+/* 左侧分区小标题 */
 .nav-section-label {
-  margin: 14px 10px 4px;
+  margin: 0 10px 4px;
   font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.08em;
-  color: rgba(255, 248, 236, 0.45);
-  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: rgba(255, 248, 236, 0.42);
+  text-transform: none;
+  user-select: none;
+}
+.nav-section > .nav-section-label {
+  margin-top: 0;
+}
+/* CTA 在最顶：与下方略拉开 */
+.nav-rail-body > .nav-cta {
+  margin-top: 2px;
+  margin-bottom: 6px;
 }
 
 /* 模型设定 */

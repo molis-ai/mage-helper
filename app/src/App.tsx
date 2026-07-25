@@ -40,16 +40,16 @@ import {
 } from './lib/routeKeys';
 import './App.css';
 
-/** 主工作区：高频 */
-const NAV_CORE: { id: string; label: string; route: Route }[] = [
+/** 人事物：事情 / 人物 / 项目 / 战场 */
+const NAV_WORK: { id: string; label: string; route: Route }[] = [
   { id: 'cases', label: '事情', route: { name: 'cases', tab: 'list' } },
   { id: 'people', label: '人物', route: { name: 'people' } },
   { id: 'projects', label: '项目', route: { name: 'projects' } },
   { id: 'battlefield', label: '战场', route: { name: 'battlefield' } },
 ];
 
-/** 主目录底部：灵感与偏好 */
-const NAV_TAIL: { id: string; label: string; route: Route }[] = [
+/** 灵感：贴主列表底部 */
+const NAV_INSPIRE: { id: string; label: string; route: Route }[] = [
   { id: 'ideas', label: '主意库', route: { name: 'ideas' } },
   { id: 'idealMage', label: '你心目中的马哥', route: { name: 'idealMage' } },
 ];
@@ -372,53 +372,62 @@ function App() {
           </div>
         </div>
         <nav className="nav-rail-body">
-          <button
-            type="button"
-            className={navActive('today') ? 'nav-item active' : 'nav-item'}
-            onClick={() => navigate({ name: 'today' })}
-          >
-            今天
-          </button>
+          {/* 最上方：救个急 */}
           <button
             type="button"
             className={navActive('rescue') ? 'nav-item nav-cta active' : 'nav-item nav-cta'}
+            data-nav="rescue"
             onClick={() => navigate({ name: 'rescue' })}
           >
             ⚡ 救个急
           </button>
-          {NAV_CORE.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={navActive(item.id) ? 'nav-item active' : 'nav-item'}
-              data-nav={item.id}
-              onClick={() => navigate(item.route)}
-            >
-              <span className="nav-item-label">{item.label}</span>
-              {item.id === 'battlefield' && !battlefieldReady && (
-                <span className="nav-badge" title="建议填写战场" aria-label="待设置">
-                  !
-                </span>
-              )}
-            </button>
-          ))}
+          <button
+            type="button"
+            className={navActive('today') ? 'nav-item active' : 'nav-item'}
+            data-nav="today"
+            onClick={() => navigate({ name: 'today' })}
+          >
+            今天
+          </button>
 
-          <div className="nav-section-label" aria-hidden>
-            灵感
+          {/* 人事物：事情 / 人物 / 项目 / 战场 */}
+          <div className="nav-section" data-testid="nav-section-work">
+            <div className="nav-section-label">人事物</div>
+            {NAV_WORK.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={navActive(item.id) ? 'nav-item active' : 'nav-item'}
+                data-nav={item.id}
+                onClick={() => navigate(item.route)}
+              >
+                <span className="nav-item-label">{item.label}</span>
+                {item.id === 'battlefield' && !battlefieldReady && (
+                  <span className="nav-badge" title="建议填写战场" aria-label="待设置">
+                    !
+                  </span>
+                )}
+              </button>
+            ))}
           </div>
-          {NAV_TAIL.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={
-                navActive(item.id) ? 'nav-item nav-item-soft active' : 'nav-item nav-item-soft'
-              }
-              data-nav={item.id}
-              onClick={() => navigate(item.route)}
-            >
-              {item.label}
-            </button>
-          ))}
+
+          {/* 灵感：主意库 + 心目中的马哥（贴底于主列表） */}
+          <div className="nav-section nav-section-tail" data-testid="nav-section-inspire">
+            <div className="nav-section-label">灵感</div>
+            {NAV_INSPIRE.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={
+                  navActive(item.id) ? 'nav-item nav-item-soft active' : 'nav-item nav-item-soft'
+                }
+                data-nav={item.id}
+                onClick={() => navigate(item.route)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
         </nav>
 
         <div className="nav-foot">

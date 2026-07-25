@@ -4,7 +4,7 @@ import type { Material, Route } from '../lib/types';
 import { MageAvatar, MageBubble } from '../components/MageAvatar';
 import { Btn, Sticker } from '../components/ui';
 import { speakerParsedTag } from '../lib/speakerLabel';
-import { canAutoGenerateAdvice, needsUserConfirm } from '../lib/caseStatus';
+import { analyzeGate } from '../lib/caseStatus';
 
 const CHIPS = ['被催', '要汇报', '被怼', '推不动', '会前慌', '跟进没回'];
 const PHASES = ['读材料', '对人盘局', '找冲突', '出可抄方案'];
@@ -58,13 +58,14 @@ export function Rescue({
       setPhaseIdx(1);
       let c = await analyzeCase(draft.id, provider, model);
       setPhaseIdx(2);
-      // 待补充 / 待确认意图：进工作台让用户确认，禁止因已有 goal 抢跑出方案
-      if (needsUserConfirm(c.status)) {
+      // 与桌宠/工作台共用 analyzeGate：待补充/意图进工作台，仅 auto_advice 出方案
+      const gate = analyzeGate(c);
+      if (gate === 'need_input' || gate === 'need_intent') {
         setPhaseIdx(3);
         if (!cancelledRef.current) navigate({ name: 'case', id: c.id });
         return;
       }
-      if (canAutoGenerateAdvice(c.status)) {
+      if (gate === 'auto_advice') {
         setPhaseIdx(3);
         c = await generateAdvice(c.id, c.goal || null, provider, model);
       }

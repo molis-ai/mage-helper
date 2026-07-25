@@ -711,21 +711,6 @@ pub fn today_priority(status: CaseStatus) -> u8 {
     }
 }
 
-pub fn list_today_cases(cases: &[Case], max: usize) -> Vec<Case> {
-    let mut open: Vec<Case> = cases
-        .iter()
-        .filter(|c| today_priority(c.status) < 99)
-        .cloned()
-        .collect();
-    open.sort_by(|a, b| {
-        today_priority(a.status)
-            .cmp(&today_priority(b.status))
-            .then_with(|| b.updated_at.cmp(&a.updated_at))
-    });
-    open.truncate(max);
-    open
-}
-
 pub fn build_today_dashboard(
     cases: &[Case],
     ideas: &[crate::domain::Idea],
@@ -842,24 +827,6 @@ impl CaseSummary {
     }
 }
 
-/// Link person id onto case (idempotent).
-#[allow(dead_code)]
-pub fn link_person_id(case: &mut Case, person_id: &str, now: &str) {
-    if !case.person_ids.iter().any(|id| id == person_id) {
-        case.person_ids.push(person_id.to_string());
-    }
-    case.updated_at = now.to_string();
-}
-
-/// Link project id onto case (idempotent).
-#[allow(dead_code)]
-pub fn link_project_id(case: &mut Case, project_id: &str, now: &str) {
-    if !case.project_ids.iter().any(|id| id == project_id) {
-        case.project_ids.push(project_id.to_string());
-    }
-    case.updated_at = now.to_string();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -950,9 +917,12 @@ mod tests {
         b.status = CaseStatus::NeedAction;
         let mut c = new_draft("c", "c", "t3");
         c.status = CaseStatus::Resolved;
-        let q = list_today_cases(&[a, b, c], 3);
-        assert_eq!(q.len(), 2);
-        assert_eq!(q[0].id, "b");
+        // 行动队列不含 waiting；NeedAction 优先；已结束不入队
+        let dash = build_today_dashboard(&[a, b, c], &[], &[], 3);
+        assert_eq!(dash.action_queue.len(), 1);
+        assert_eq!(dash.action_queue[0].id, "b");
+        assert_eq!(dash.waiting.len(), 1);
+        assert_eq!(dash.waiting[0].id, "a");
     }
 
     #[test]

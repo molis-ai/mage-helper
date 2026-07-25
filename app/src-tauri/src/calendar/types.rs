@@ -86,15 +86,6 @@ pub struct CalendarSourceStatus {
     pub note: String,
 }
 
-impl CalendarEvent {
-    #[allow(dead_code)]
-    pub fn with_source(mut self, id: &str, label: &str) -> Self {
-        self.source_id = id.into();
-        self.source_label = label.into();
-        self
-    }
-}
-
 /// 解析 `source:id` 或裸 id（默认 source）
 pub fn split_event_id(raw: &str, default_source: &str) -> (String, String) {
     if let Some((s, rest)) = raw.split_once(':') {

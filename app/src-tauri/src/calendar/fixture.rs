@@ -40,15 +40,6 @@ pub fn list_all() -> Result<Vec<CalendarEvent>, String> {
     Ok(g.clone())
 }
 
-#[allow(dead_code)]
-pub fn get(id: &str) -> Result<CalendarEvent, String> {
-    let g = STORE.lock().map_err(|_| "fixture 锁异常".to_string())?;
-    g.iter()
-        .find(|e| e.id == id)
-        .cloned()
-        .ok_or_else(|| format!("fixture 事件不存在: {id}"))
-}
-
 pub fn create(input: EventInput) -> Result<CalendarEvent, String> {
     let mut g = STORE.lock().map_err(|_| "fixture 锁异常".to_string())?;
     let ev = CalendarEvent {

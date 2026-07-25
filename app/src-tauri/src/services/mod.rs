@@ -1,14 +1,9 @@
 //! Case pipeline orchestration (domain + store + optional LLM).
 //!
-//! 分区模块（`relations` / `ideas` / `meeting` / `share_ops`）对实现做语义分组，
-//! 便于导航与单测；公开 API 仍从 `crate::services::*` 导出。
+//! 公开 API 从 `crate::services::*` 导出（`_impl` 为实现体）。
+//! 按领域拆分请直接改 `_impl` 或新增真实实现模块，勿再加空 re-export 壳。
 
 #[path = "_impl.rs"]
 mod impl_;
-
-pub mod ideas;
-pub mod meeting;
-pub mod relations;
-pub mod share_ops;
 
 pub use impl_::*;

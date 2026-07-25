@@ -13,6 +13,7 @@ import {
   updateCaseFacts,
 } from '../lib/ipc';
 import { speechForUi, strategyForUi } from '../lib/adviceUi';
+import { analyzeGate } from '../lib/caseStatus';
 import { pipelineNoteForUi } from '../lib/pipelineNoteUi';
 import type { Case, Fact } from '../lib/types';
 import './PetApp.css';
@@ -167,14 +168,15 @@ export function PetApp() {
     }
   };
 
-  /** 拆局结果分支：待补充 / 待确认意图 / 直接出方案（不改主窗，仅桌宠内完成） */
+  /** 拆局结果分支：与主窗共用 analyzeGate；桌宠在本地完成补充/意图，不强制回主窗 */
   const branchAfterAnalyze = async (c: Case) => {
     setDraftTitle(c.title || '');
     setCaseId(c.id);
     setCaseFacts(c.facts || []);
 
-    // 1) 内容不够 → 桌宠内补充入口（主窗工作台路径不变）
-    if (c.status === 'need_input') {
+    const gate = analyzeGate(c);
+
+    if (gate === 'need_input') {
       const missing = (c.facts || [])
         .filter((f) => f.status === 'missing' || f.status === 'unknown')
         .map((f) => f.text)
@@ -197,8 +199,7 @@ export function PetApp() {
       return;
     }
 
-    // 2) 意图不清 → 确认目标
-    if (c.status === 'need_intent' || (c.needsIntent && !c.goal?.trim())) {
+    if (gate === 'need_intent') {
       const opts =
         c.intentOptions?.length && c.intentOptions.some((x) => x.trim())
           ? c.intentOptions.filter((x) => x.trim())
@@ -212,7 +213,7 @@ export function PetApp() {
       return;
     }
 
-    // 3) 可直接出方案
+    // auto_advice | passthrough：桌宠要交付结果，缺 goal 时补默认再出方案
     const goal = c.goal?.trim() || '把眼前这事推进到可执行的下一步';
     if (!c.goal?.trim()) {
       await setCaseGoal(c.id, goal);
@@ -295,11 +296,7 @@ export function PetApp() {
     setBusy(true);
     setErr(null);
     try {
-      if (!customGoal.trim()) {
-        await setCaseGoal(caseId, goal);
-      } else {
-        await setCaseGoal(caseId, goal);
-      }
+      await setCaseGoal(caseId, goal);
       await finishWithAdvice(caseId, goal);
     } catch (e) {
       setErr(String(e));

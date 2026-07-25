@@ -34,7 +34,8 @@ import {
 } from '../lib/ipc';
 import type { Case, EntityEnrichment, Fact, Route } from '../lib/types';
 import { busyStageLabel, type WorkbenchStage } from '../lib/busyStage';
-import { canAutoGenerateAdvice } from '../lib/caseStatus';
+import { judgeForUi, speechForUi } from '../lib/adviceUi';
+import { analyzeGate, canAutoGenerateAdvice } from '../lib/caseStatus';
 import { pipelineNoteForUi, pipelineNoteIsLocalFallback } from '../lib/pipelineNoteUi';
 import { MageAvatar, MageBubble } from '../components/MageAvatar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -463,9 +464,12 @@ export function CaseWorkbench({
     }
   };
 
-  const isIntent = c.status === 'need_intent' || (c.needsIntent && !c.goal);
-  const isNeedInput = c.status === 'need_input';
-  const hasAdvice = Boolean(c.advice?.speech);
+  const gate = analyzeGate(c);
+  const isIntent = gate === 'need_intent';
+  const isNeedInput = gate === 'need_input';
+  const speechText = speechForUi(c.advice);
+  const judgeText = judgeForUi(c.advice);
+  const hasAdvice = Boolean(speechText);
   const isClosed = c.status === 'resolved' || c.status === 'abandoned';
   const factTone = (s: string) =>
     s === 'confirmed' ? 'confirmed' : s === 'missing' ? 'missing' : 'guessed';
@@ -822,10 +826,10 @@ export function CaseWorkbench({
               </section>
             )}
 
-            {c.advice?.judge && (
+            {judgeText && (
               <div className="judge">
                 <div className="lbl">马哥判断</div>
-                <p>{c.advice.judge}</p>
+                <p>{judgeText}</p>
               </div>
             )}
 
@@ -842,7 +846,7 @@ export function CaseWorkbench({
                         <Btn
                           size="sm"
                           onClick={() => {
-                            setSpeechDraft(c.advice.speech);
+                            setSpeechDraft(speechText);
                             setEditingSpeech((v) => !v);
                           }}
                         >
@@ -864,7 +868,7 @@ export function CaseWorkbench({
                       </Btn>
                     </>
                   ) : (
-                    <pre className="speech-text">{c.advice.speech}</pre>
+                    <pre className="speech-text">{speechText}</pre>
                   )}
                 </section>
                 <div className="rewrites">

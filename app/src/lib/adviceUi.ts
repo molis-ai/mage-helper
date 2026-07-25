@@ -24,18 +24,25 @@ export function speechForUi(a: AdviceLike | null | undefined): string {
   return (a?.speech || '').trim();
 }
 
+/** 判断栏：与可抄话重复时不展示，避免两栏同一段独白 */
+export function judgeForUi(a: AdviceLike | null | undefined): string {
+  if (!a) return '';
+  const speech = speechForUi(a);
+  const judge = (a.judge || '').trim();
+  if (!judge || similar(judge, speech)) return '';
+  return judge;
+}
+
 /**
  * 策略建议：judge（若与 speech 不同）+ steps + caution
  * 不整段复读可抄话。
  */
 export function strategyForUi(a: AdviceLike | null | undefined): string {
   if (!a) return '';
-  const speech = (a.speech || '').trim();
+  const speech = speechForUi(a);
   const parts: string[] = [];
-  const judge = (a.judge || '').trim();
-  if (judge && !similar(judge, speech)) {
-    parts.push(judge);
-  }
+  const judge = judgeForUi(a);
+  if (judge) parts.push(judge);
   const steps = a.steps || [];
   steps.forEach((s, i) => {
     const t = (s || '').trim();

@@ -137,9 +137,6 @@ export type CalendarConnectGuide = {
   token_hint?: string;
 };
 
-export const calendarConnectGuide = (sourceId: string) =>
-  invoke<CalendarConnectGuide>('calendar_connect_guide', { sourceId });
-
 export const calendarConnectGuides = () =>
   invoke<CalendarConnectGuide[]>('calendar_connect_guides');
 
@@ -682,8 +679,6 @@ export const desktopAutostartSet = (enabled: boolean) =>
 export const desktopHideToPet = () => invoke<void>('desktop_hide_to_pet');
 /** 从桌宠回到主窗 */
 export const desktopShowMain = () => invoke<void>('desktop_show_main');
-/** 仅显示桌宠 */
-export const desktopShowPet = () => invoke<void>('desktop_show_pet');
 /** 桌宠 compact | open（后端改窗口尺寸，可靠） */
 export const desktopPetSetMode = (mode: 'compact' | 'open') =>
   invoke<void>('desktop_pet_set_mode', { mode });

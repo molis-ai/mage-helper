@@ -186,16 +186,6 @@ pub fn get_case(id: String) -> Result<Case, String> {
 }
 
 #[tauri::command]
-pub fn upsert_case(case: Case) -> Result<Case, String> {
-    services::upsert_case(case)
-}
-
-#[tauri::command]
-pub fn list_today_cases() -> Result<Vec<Case>, String> {
-    services::list_today()
-}
-
-#[tauri::command]
 pub fn get_today_dashboard() -> Result<TodayDashboard, String> {
     services::get_today_dashboard()
 }
@@ -270,11 +260,6 @@ pub fn link_project_to_case(case_id: String, project_id: String) -> Result<Case,
 }
 
 #[tauri::command]
-pub fn get_person(id: String) -> Result<Person, String> {
-    services::get_person(&id)
-}
-
-#[tauri::command]
 pub fn get_person_detail(id: String) -> Result<PersonDetail, String> {
     services::get_person_detail(&id)
 }
@@ -282,11 +267,6 @@ pub fn get_person_detail(id: String) -> Result<PersonDetail, String> {
 #[tauri::command]
 pub fn upsert_person(person: Person) -> Result<Person, String> {
     services::upsert_person(person)
-}
-
-#[tauri::command]
-pub fn get_project(id: String) -> Result<Project, String> {
-    services::get_project(&id)
 }
 
 #[tauri::command]
@@ -301,16 +281,6 @@ pub fn ensure_project_for_case(
     goal: Option<String>,
 ) -> Result<(Case, Project), String> {
     services::ensure_project_for_case(&case_id, name, goal)
-}
-
-#[tauri::command]
-pub fn list_shares() -> Result<Vec<ShareSnapshot>, String> {
-    services::list_shares()
-}
-
-#[tauri::command]
-pub fn get_share(id: String) -> Result<ShareSnapshot, String> {
-    services::get_share(&id)
 }
 
 #[tauri::command]
@@ -351,16 +321,6 @@ pub async fn case_followup_stream(
         },
     )
     .await
-}
-
-#[tauri::command]
-pub fn cases_for_person(person_id: String) -> Result<Vec<Case>, String> {
-    services::cases_for_person(&person_id)
-}
-
-#[tauri::command]
-pub fn cases_for_project(project_id: String) -> Result<Vec<Case>, String> {
-    services::cases_for_project(&project_id)
 }
 
 #[tauri::command]
@@ -868,12 +828,6 @@ pub fn desktop_show_main_inner(app: &tauri::AppHandle) -> Result<(), String> {
     // 再催一次 focus（部分 macOS 会话第一次会丢）
     let _ = main.set_focus();
     Ok(())
-}
-
-/// 仅显示桌宠（可不隐藏主窗；默认用于托盘）
-#[tauri::command]
-pub fn desktop_show_pet(app: tauri::AppHandle) -> Result<(), String> {
-    desktop_show_pet_inner(&app, false)
 }
 
 /// 桌宠窗口模式：compact = 仅圆头；open = 圆头 + 漫画对话框

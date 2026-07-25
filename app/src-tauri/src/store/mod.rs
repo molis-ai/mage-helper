@@ -4,7 +4,7 @@ mod sqlite_store;
 
 use crate::domain::AppData;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const DATA_FILE: &str = "mage_data.json";
 
@@ -28,11 +28,6 @@ impl Store {
         }
         let base = dirs_path()?;
         Ok(Self::new(base.join("mage-helper")))
-    }
-
-    #[allow(dead_code)]
-    pub fn root(&self) -> &Path {
-        &self.root
     }
 
     pub fn data_path(&self) -> PathBuf {

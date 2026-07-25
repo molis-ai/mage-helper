@@ -3,7 +3,7 @@
 
 use crate::domain::{
     abandon_case, add_material, apply_fact_updates, apply_reply_revision, build_share_from_case,
-    build_today_dashboard, edit_speech, extract_sensitive_tokens, group_cases, list_today_cases,
+    build_today_dashboard, edit_speech, extract_sensitive_tokens, group_cases,
     mark_sent, new_draft, resolve_case, restore_speech_from_history, set_goal, today_priority,
     Advice, AppData, Case, CaseGroups, CaseStatus, CaseSummary, EgressAuditEntry, EntityEnrichment,
     Fact, Material, Person, PersonCandidate, PersonDetail, Project, ProjectDetail, ResolveAnswers,
@@ -112,11 +112,6 @@ pub fn list_ideas() -> Result<Vec<crate::domain::Idea>, String> {
     Ok(Store::default_from_env()?.load()?.ideas)
 }
 
-pub fn list_today() -> Result<Vec<Case>, String> {
-    let data = Store::default_from_env()?.load()?;
-    Ok(list_today_cases(&data.cases, 3))
-}
-
 pub fn get_today_dashboard() -> Result<TodayDashboard, String> {
     let data = Store::default_from_env()?.load()?;
     Ok(build_today_dashboard(
@@ -125,21 +120,6 @@ pub fn get_today_dashboard() -> Result<TodayDashboard, String> {
         &data.projects,
         3,
     ))
-}
-
-/// Build world+persons+projects context snippet for LLM prompts（全局 roster；本案请用 case_llm_context_blob）。
-#[allow(dead_code)]
-pub fn entity_context_blob() -> String {
-    entity_signals_global().to_prompt_blob()
-}
-
-/// 全局实体信号（无 case 优先）
-#[allow(dead_code)]
-pub fn entity_signals_global() -> skills::EntitySignals {
-    let Ok(data) = Store::default_from_env().and_then(|s| s.load()) else {
-        return skills::EntitySignals::default();
-    };
-    skills::EntitySignals::from_store(&data.world, &data.persons, &data.projects, &[], &[])
 }
 
 /// 当前事情优先挂接的人物/项目，再补全局
@@ -2063,10 +2043,6 @@ pub fn get_project(id: &str) -> Result<Project, String> {
         .ok_or_else(|| format!("project not found: {id}"))
 }
 
-pub fn list_shares() -> Result<Vec<ShareSnapshot>, String> {
-    Ok(Store::default_from_env()?.load()?.shares)
-}
-
 pub fn get_share(id: &str) -> Result<ShareSnapshot, String> {
     Store::default_from_env()?
         .load()?
@@ -2270,25 +2246,6 @@ where
         Ok(()) => Ok(()),
         Err(e) => Err(llm::structured::classify_llm_error(&e)),
     }
-}
-
-/// List cases linked to a person.
-pub fn cases_for_person(person_id: &str) -> Result<Vec<Case>, String> {
-    let data = Store::default_from_env()?.load()?;
-    Ok(data
-        .cases
-        .into_iter()
-        .filter(|c| c.person_ids.iter().any(|id| id == person_id))
-        .collect())
-}
-
-pub fn cases_for_project(project_id: &str) -> Result<Vec<Case>, String> {
-    let data = Store::default_from_env()?.load()?;
-    Ok(data
-        .cases
-        .into_iter()
-        .filter(|c| c.project_ids.iter().any(|id| id == project_id))
-        .collect())
 }
 
 pub fn get_idea(id: &str) -> Result<crate::domain::Idea, String> {

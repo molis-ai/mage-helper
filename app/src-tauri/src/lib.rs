@@ -23,27 +23,59 @@ pub fn run() {
         ))
         .manage(AppState::new())
         .setup(|app| {
-            // 系统托盘：显示主窗 / 退出（无图标时诚实降级，不阻断启动）
             #[cfg(desktop)]
             {
                 use tauri::menu::{Menu, MenuItem};
                 use tauri::tray::TrayIconBuilder;
-                use tauri::Manager;
+                use tauri::{Manager, WindowEvent};
+
+                // 主窗：关闭/最小化 → 桌宠（不退出）
+                if let Some(main) = app.get_webview_window("main") {
+                    let handle = app.handle().clone();
+                    let main_for_min = main.clone();
+                    main.on_window_event(move |event| match event {
+                        WindowEvent::CloseRequested { api, .. } => {
+                            api.prevent_close();
+                            let _ = commands::desktop_show_pet_inner(&handle, true);
+                        }
+                        WindowEvent::Resized(_) => {
+                            if main_for_min.is_minimized().unwrap_or(false) {
+                                let _ = commands::desktop_show_pet_inner(&handle, true);
+                            }
+                        }
+                        _ => {}
+                    });
+                }
+
+                // 桌宠：点关闭只隐藏
+                if let Some(pet) = app.get_webview_window("pet") {
+                    let pet_c = pet.clone();
+                    pet.on_window_event(move |event| {
+                        if let WindowEvent::CloseRequested { api, .. } = event {
+                            api.prevent_close();
+                            let _ = pet_c.hide();
+                        }
+                    });
+                }
+
+                // 系统托盘
                 if let Some(icon) = app.default_window_icon().cloned() {
                     let show_i =
-                        MenuItem::with_id(app, "tray_show", "显示窗口", true, None::<&str>)?;
+                        MenuItem::with_id(app, "tray_show", "显示主窗口", true, None::<&str>)?;
+                    let pet_i =
+                        MenuItem::with_id(app, "tray_pet", "缩成桌宠", true, None::<&str>)?;
                     let quit_i = MenuItem::with_id(app, "tray_quit", "退出", true, None::<&str>)?;
-                    let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
+                    let menu = Menu::with_items(app, &[&show_i, &pet_i, &quit_i])?;
                     let _tray = TrayIconBuilder::new()
                         .icon(icon)
                         .menu(&menu)
                         .tooltip("马哥的馊主意 · 职场参谋")
                         .on_menu_event(|app, event| match event.id.as_ref() {
                             "tray_show" => {
-                                if let Some(w) = app.get_webview_window("main") {
-                                    let _ = w.show();
-                                    let _ = w.set_focus();
-                                }
+                                let _ = commands::desktop_show_main(app.clone());
+                            }
+                            "tray_pet" => {
+                                let _ = commands::desktop_show_pet_inner(app, true);
                             }
                             "tray_quit" => {
                                 app.exit(0);
@@ -161,6 +193,9 @@ pub fn run() {
             commands::export_app_data,
             commands::desktop_shell_status,
             commands::desktop_autostart_set,
+            commands::desktop_hide_to_pet,
+            commands::desktop_show_main,
+            commands::desktop_show_pet,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

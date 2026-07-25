@@ -12,16 +12,34 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "马哥的馊主意",
         "width": 1280,
         "height": 820,
         "minWidth": 640,
         "minHeight": 480
+      },
+      {
+        "label": "pet",
+        "title": "马哥桌宠",
+        "url": "index.html?mode=pet",
+        "width": 96,
+        "height": 96,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "shadow": false,
+        "focus": false,
+        "center": false
       }
     ],
     "security": {
       "csp": null
-    }
+    },
+    "macOSPrivateApi": true
   },
   "bundle": {
     "active": true,

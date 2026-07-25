@@ -678,3 +678,10 @@ export const desktopShellStatus = () => invoke<DesktopShellStatus>('desktop_shel
 export const desktopAutostartSet = (enabled: boolean) =>
   invoke<DesktopShellStatus>('desktop_autostart_set', { enabled });
 
+/** 主窗缩成桌宠 */
+export const desktopHideToPet = () => invoke<void>('desktop_hide_to_pet');
+/** 从桌宠回到主窗 */
+export const desktopShowMain = () => invoke<void>('desktop_show_main');
+/** 仅显示桌宠 */
+export const desktopShowPet = () => invoke<void>('desktop_show_pet');
+

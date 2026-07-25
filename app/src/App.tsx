@@ -4,6 +4,7 @@ import {
   getCase,
   getStoredModel,
   getStoredProvider,
+  desktopHideToPet,
   getWorld,
   imStatus,
   listProviders,
@@ -431,6 +432,19 @@ function App() {
         </nav>
 
         <div className="nav-foot">
+          <button
+            type="button"
+            className="nav-item nav-search"
+            data-testid="nav-hide-to-pet"
+            onClick={() => {
+              void desktopHideToPet().catch(() => {
+                /* 非桌面壳时忽略 */
+              });
+            }}
+            title="缩成桌面桌宠，快速救个急"
+          >
+            🐱 缩成桌宠
+          </button>
           <button
             type="button"
             className="nav-item nav-search"

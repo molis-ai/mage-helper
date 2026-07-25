@@ -819,7 +819,7 @@ pub fn desktop_shell_status(app: tauri::AppHandle) -> DesktopShellStatus {
     };
     DesktopShellStatus {
         tray_shipped: true,
-        tray_note: "菜单栏托盘：显示窗口 / 退出".into(),
+        tray_note: "菜单栏托盘 · 最小化/关闭主窗 → 桌宠".into(),
         autostart_supported,
         autostart_enabled,
         autostart_note,
@@ -838,4 +838,56 @@ pub fn desktop_autostart_set(app: tauri::AppHandle, enabled: bool) -> Result<Des
             .map_err(|e| format!("关闭开机自启失败: {e}"))?;
     }
     Ok(desktop_shell_status(app))
+}
+
+/// 主窗 → 桌宠：隐藏主窗，显示右下角桌宠（紧凑态）
+#[tauri::command]
+pub fn desktop_hide_to_pet(app: tauri::AppHandle) -> Result<(), String> {
+    desktop_show_pet_inner(&app, true)
+}
+
+/// 桌宠 → 主窗
+#[tauri::command]
+pub fn desktop_show_main(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    if let Some(pet) = app.get_webview_window("pet") {
+        let _ = pet.hide();
+    }
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.unminimize();
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
+    Ok(())
+}
+
+/// 仅显示桌宠（可不隐藏主窗；默认用于托盘）
+#[tauri::command]
+pub fn desktop_show_pet(app: tauri::AppHandle) -> Result<(), String> {
+    desktop_show_pet_inner(&app, false)
+}
+
+pub fn desktop_show_pet_inner(app: &tauri::AppHandle, hide_main: bool) -> Result<(), String> {
+    use tauri::{LogicalPosition, LogicalSize, Manager};
+    if hide_main {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = main.hide();
+        }
+    }
+    let pet = app
+        .get_webview_window("pet")
+        .ok_or_else(|| "桌宠窗口未创建".to_string())?;
+    // 紧凑态
+    let _ = pet.set_size(LogicalSize::new(96.0, 96.0));
+    // 尽量贴右下角（主屏逻辑坐标近似）
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let size = m.size();
+        let scale = m.scale_factor();
+        let w = size.width as f64 / scale;
+        let h = size.height as f64 / scale;
+        let _ = pet.set_position(LogicalPosition::new(w - 120.0, h - 160.0));
+    }
+    let _ = pet.set_always_on_top(true);
+    let _ = pet.show();
+    Ok(())
 }

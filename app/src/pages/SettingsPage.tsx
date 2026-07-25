@@ -3,6 +3,7 @@ import {
   clearEgressAudits,
   deleteApiKey,
   desktopAutostartSet,
+  desktopHideToPet,
   desktopShellStatus,
   exportAppData,
   getStoredModel,
@@ -597,11 +598,13 @@ export function SettingsPage({
 
       {section === 'desktop' && (
         <>
-          <MageBubble mood="idle">托盘与开机自启，方便马哥常驻。</MageBubble>
+          <MageBubble mood="idle">
+            托盘常驻；关掉或最小化主窗会变成桌宠（头像 4），点一下就能快速救个急。
+          </MageBubble>
           <section className="panel" data-testid="settings-desktop-shell">
             <h2>桌面常驻</h2>
             <p className="muted small" style={{ fontWeight: 600, lineHeight: 1.5 }} data-testid="tray-note">
-              {shell?.trayNote || shell?.tray_note || '菜单栏托盘：显示窗口 / 退出'}
+              {shell?.trayNote || shell?.tray_note || '菜单栏托盘 · 最小化/关闭主窗 → 桌宠'}
             </p>
             <p className="muted small" style={{ fontWeight: 600, lineHeight: 1.5 }} data-testid="autostart-note">
               {shell?.autostartNote ||
@@ -609,6 +612,18 @@ export function SettingsPage({
                 '开机自启：若暂不可用，可稍后在本机重试'}
             </p>
             <div className="row-actions" style={{ marginTop: 8 }}>
+              <Btn
+                size="sm"
+                variant="primary"
+                data-testid="hide-to-pet-btn"
+                onClick={() => {
+                  void desktopHideToPet()
+                    .then(() => setStatus('已缩成桌宠'))
+                    .catch((e) => setStatus(`桌宠：${e}`));
+                }}
+              >
+                缩成桌宠
+              </Btn>
               <Btn size="sm" variant="ghost" onClick={refreshShell}>
                 刷新状态
               </Btn>

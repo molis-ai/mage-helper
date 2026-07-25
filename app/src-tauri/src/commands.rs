@@ -876,6 +876,68 @@ pub fn desktop_show_pet(app: tauri::AppHandle) -> Result<(), String> {
     desktop_show_pet_inner(&app, false)
 }
 
+/// 桌宠窗口模式：compact = 仅圆头；open = 圆头 + 漫画对话框
+#[tauri::command]
+pub fn desktop_pet_set_mode(app: tauri::AppHandle, mode: String) -> Result<(), String> {
+    desktop_pet_set_mode_inner(&app, mode.trim())
+}
+
+const PET_COMPACT_W: f64 = 110.0;
+const PET_COMPACT_H: f64 = 110.0;
+const PET_OPEN_W: f64 = 420.0;
+const PET_OPEN_H: f64 = 500.0;
+const PET_AVATAR: f64 = 84.0;
+const PET_PAD: f64 = 10.0;
+
+pub fn desktop_pet_set_mode_inner(app: &tauri::AppHandle, mode: &str) -> Result<(), String> {
+    use tauri::{LogicalPosition, LogicalSize, Manager};
+    let pet = app
+        .get_webview_window("pet")
+        .ok_or_else(|| "桌宠窗口未创建".to_string())?;
+
+    let scale = pet.scale_factor().unwrap_or(1.0);
+    let outer = pet
+        .outer_position()
+        .map_err(|e| format!("读桌宠位置失败: {e}"))?;
+    let size = pet
+        .outer_size()
+        .map_err(|e| format!("读桌宠尺寸失败: {e}"))?;
+
+    let lx = outer.x as f64 / scale;
+    let ly = outer.y as f64 / scale;
+    let lw = size.width as f64 / scale;
+    let lh = size.height as f64 / scale;
+
+    // 圆头锚定在窗口右下角：展开/收起时保持头像屏幕坐标
+    let avatar_sx = lx + lw - PET_PAD - PET_AVATAR;
+    let avatar_sy = ly + lh - PET_PAD - PET_AVATAR;
+
+    let open = mode == "open" || mode == "panel";
+    let (nw, nh) = if open {
+        (PET_OPEN_W, PET_OPEN_H)
+    } else {
+        (PET_COMPACT_W, PET_COMPACT_H)
+    };
+
+    // 允许改尺寸（tauri.conf 中 resizable=true）
+    pet.set_size(LogicalSize::new(nw, nh))
+        .map_err(|e| format!("桌宠改尺寸失败: {e}"))?;
+
+    let nx = avatar_sx - (nw - PET_PAD - PET_AVATAR);
+    let ny = avatar_sy - (nh - PET_PAD - PET_AVATAR);
+    let nx = nx.max(8.0);
+    let ny = ny.max(8.0);
+    pet.set_position(LogicalPosition::new(nx, ny))
+        .map_err(|e| format!("桌宠改位置失败: {e}"))?;
+
+    let _ = pet.set_always_on_top(true);
+    let _ = pet.show();
+    if open {
+        let _ = pet.set_focus();
+    }
+    Ok(())
+}
+
 pub fn desktop_show_pet_inner(app: &tauri::AppHandle, hide_main: bool) -> Result<(), String> {
     use tauri::{LogicalPosition, LogicalSize, Manager};
     if hide_main {
@@ -886,15 +948,17 @@ pub fn desktop_show_pet_inner(app: &tauri::AppHandle, hide_main: bool) -> Result
     let pet = app
         .get_webview_window("pet")
         .ok_or_else(|| "桌宠窗口未创建".to_string())?;
-    // 紧凑态（仅圆头，可拖可点）
-    let _ = pet.set_size(LogicalSize::new(100.0, 100.0));
-    // 尽量贴右下角（主屏逻辑坐标近似）
+
+    // 强制紧凑态（Rust 侧改尺寸，避免前端 resizable 限制）
+    pet.set_size(LogicalSize::new(PET_COMPACT_W, PET_COMPACT_H))
+        .map_err(|e| format!("桌宠紧凑尺寸失败: {e}"))?;
+
     if let Ok(Some(m)) = app.primary_monitor() {
         let size = m.size();
         let scale = m.scale_factor();
         let w = size.width as f64 / scale;
         let h = size.height as f64 / scale;
-        let _ = pet.set_position(LogicalPosition::new(w - 130.0, h - 170.0));
+        let _ = pet.set_position(LogicalPosition::new(w - 140.0, h - 180.0));
     }
     let _ = pet.set_always_on_top(true);
     let _ = pet.show();

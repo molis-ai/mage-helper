@@ -1,12 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
-import {
-  LogicalPosition,
-  LogicalSize,
-  getCurrentWindow,
-} from '@tauri-apps/api/window';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   analyzeCase,
   createRescueCase,
+  desktopPetSetMode,
   desktopShowMain,
   generateAdvice,
   getStoredModel,
@@ -17,46 +14,8 @@ import type { Case } from '../lib/types';
 import './PetApp.css';
 
 const PET_AVATAR = '/avatars/mage-4.jpg';
-/** 紧凑：仅圆头 */
-const COMPACT = { w: 100, h: 100 };
-/** 展开：左侧漫画对话框 + 右下角圆头（头像不消失） */
-const OPEN = { w: 400, h: 460 };
-const AVATAR = 84;
-const PAD = 8;
 
 type Mode = 'compact' | 'open';
-
-async function layoutWindow(mode: Mode) {
-  try {
-    const win = getCurrentWindow();
-    const scale = await win.scaleFactor();
-    const outer = await win.outerPosition();
-    // 物理 → 逻辑
-    const lx = outer.x / scale;
-    const ly = outer.y / scale;
-    const size = await win.outerSize();
-    const lw = size.width / scale;
-    const lh = size.height / scale;
-
-    // 圆头在窗口右下角：记录当前屏幕位置，改尺寸后对齐
-    const avatarScreenX = lx + lw - PAD - AVATAR;
-    const avatarScreenY = ly + lh - PAD - AVATAR;
-
-    if (mode === 'open') {
-      await win.setSize(new LogicalSize(OPEN.w, OPEN.h));
-      const nx = avatarScreenX - (OPEN.w - PAD - AVATAR);
-      const ny = avatarScreenY - (OPEN.h - PAD - AVATAR);
-      await win.setPosition(new LogicalPosition(Math.max(8, nx), Math.max(8, ny)));
-    } else {
-      await win.setSize(new LogicalSize(COMPACT.w, COMPACT.h));
-      await win.setPosition(
-        new LogicalPosition(Math.max(8, avatarScreenX - PAD), Math.max(8, avatarScreenY - PAD)),
-      );
-    }
-  } catch {
-    /* 浏览器预览 */
-  }
-}
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -77,7 +36,7 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** 桌宠：圆头始终在；点击弹出漫画对话框（不替换头像） */
+/** 桌宠：圆头始终在；点击弹出漫画对话框（窗口尺寸由 Rust 可靠调整） */
 export function PetApp() {
   const [mode, setMode] = useState<Mode>('compact');
   const [input, setInput] = useState('');
@@ -87,7 +46,6 @@ export function PetApp() {
   const [result, setResult] = useState<Case | null>(null);
   const [stage, setStage] = useState('');
 
-  /** 区分拖动 / 单击 / 双击 */
   const dragRef = useRef<{
     x: number;
     y: number;
@@ -96,33 +54,34 @@ export function PetApp() {
   }>({ x: 0, y: 0, moved: false, pointerId: null });
   const lastClickRef = useRef(0);
 
-  const openBubble = useCallback(async () => {
-    setMode('open');
-    await layoutWindow('open');
+  const applyMode = useCallback(async (next: Mode) => {
+    setMode(next);
     try {
-      await getCurrentWindow().setFocus();
-    } catch {
-      /* */
+      await desktopPetSetMode(next);
+    } catch (e) {
+      setErr(`窗口布局失败：${e}`);
     }
   }, []);
 
+  const openBubble = useCallback(async () => {
+    setErr(null);
+    await applyMode('open');
+  }, [applyMode]);
+
   const closeBubble = useCallback(async () => {
-    setMode('compact');
     setErr(null);
     setNote(null);
-    await layoutWindow('compact');
-  }, []);
+    await applyMode('compact');
+  }, [applyMode]);
 
   const openMain = useCallback(async () => {
     try {
       await desktopShowMain();
     } catch (e) {
       setErr(String(e));
-      // 紧凑态也要能看见失败：先弹开对话框
-      setMode('open');
-      await layoutWindow('open');
+      await applyMode('open');
     }
-  }, []);
+  }, [applyMode]);
 
   const onAvatarPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -159,14 +118,12 @@ export function PetApp() {
     if (wasDrag) return;
 
     const now = Date.now();
-    // 双击：回主窗
     if (now - lastClickRef.current < 380) {
       lastClickRef.current = 0;
       void openMain();
       return;
     }
     lastClickRef.current = now;
-    // 单击：开/关漫画对话框
     if (mode === 'compact') void openBubble();
     else void closeBubble();
   };
@@ -179,6 +136,8 @@ export function PetApp() {
     setNote(null);
     setResult(null);
     setStage('建档…');
+    // 确保对话框尺寸够大再展示结果
+    if (mode !== 'open') await applyMode('open');
     const provider = getStoredProvider();
     const model = getStoredModel();
     try {
@@ -229,7 +188,6 @@ export function PetApp() {
       data-testid="pet-root"
       data-mode={mode}
     >
-      {/* 紧凑态也提供「回主窗」：贴在头像左上，不挡拖动主体 */}
       {mode === 'compact' && (
         <button
           type="button"
@@ -246,7 +204,6 @@ export function PetApp() {
         </button>
       )}
 
-      {/* 漫画对话框：叠在头像左侧上方，不替换头像 */}
       {mode === 'open' && (
         <div className="pet-bubble" data-testid="pet-bubble" role="dialog" aria-label="救个急">
           <div className="pet-bubble-card">
@@ -278,7 +235,7 @@ export function PetApp() {
             <textarea
               id="pet-input"
               className="pet-input"
-              rows={3}
+              rows={4}
               value={input}
               disabled={busy}
               placeholder="一句话破事，或粘贴聊天…"
@@ -374,12 +331,10 @@ export function PetApp() {
               </div>
             )}
           </div>
-          {/* 漫画尾巴指向右下角头像 */}
           <div className="pet-bubble-tail" aria-hidden />
         </div>
       )}
 
-      {/* 圆头始终存在：拖 = 改位置；点 = 开/关对话框 */}
       <button
         type="button"
         className="pet-avatar-btn"

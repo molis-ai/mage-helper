@@ -105,13 +105,15 @@ html.pet-mode #root {
   background: #fff8e0 !important;
 }
 
-/* —— 漫画对话框 —— */
-.pet-bubble {
+/* —— 漫画对话框（展开窗口约 420×500，区域足够输入与阅读） —— */
+.pet-open .pet-bubble {
   position: absolute;
-  left: 8px;
-  top: 8px;
-  right: 100px; /* 给右下圆头留空 */
-  bottom: 100px;
+  left: 12px;
+  top: 12px;
+  width: calc(100% - 24px - 96px);
+  height: calc(100% - 24px - 96px);
+  min-width: 260px;
+  min-height: 280px;
   z-index: 10;
   display: flex;
   flex-direction: column;
@@ -128,10 +130,10 @@ html.pet-mode #root {
   border: 3px solid #1a120c;
   border-radius: 20px;
   box-shadow: 4px 4px 0 #1a120c;
-  padding: 12px 14px 14px;
+  padding: 14px 16px 16px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   user-select: text;
   color: #1a120c;
 }

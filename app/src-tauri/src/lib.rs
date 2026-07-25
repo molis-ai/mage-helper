@@ -211,6 +211,7 @@ pub fn run() {
             commands::desktop_hide_to_pet,
             commands::desktop_show_main,
             commands::desktop_show_pet,
+            commands::desktop_pet_set_mode,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -4,6 +4,8 @@
 
 ## 本轮补齐
 
+- **端到端复查 + 卫生清理 + 推送**：IPC/路由/CaseStatus 审计无悬空 invoke；日历/路径 D 单测全绿；死代码与重复 CSS 清理后 `cargo test --lib` / `npm run build` 通过并 push origin
+
 - **多源日历**
   - 统一 `CalendarEvent`（`sourceId` / 标签 / 描述）
   - 源：`local`（macOS 只读）· `fixture`（应用内可写演示 CRUD）· `google` · `outlook` · `feishu`

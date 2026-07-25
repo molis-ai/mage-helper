@@ -25,16 +25,28 @@ type Mode = 'compact' | 'open';
  */
 type Phase = 'input' | 'busy' | 'supplement' | 'intent' | 'result';
 
-/** 拖动会话：用物理像素跟手移动（透明无边框窗比 startDragging 更稳） */
+/**
+ * 拖动会话：
+ * - outerPosition 是 physical
+ * - 浏览器 screenX/Y 是 CSS 逻辑像素
+ * - Retina 上必须 * scale，否则速度 ≈ 1/scale（看起来「拖不动 / 很慢」）
+ */
 type DragSession = {
   pointerId: number;
-  /** 指针起点（screen） */
+  /** 指针起点（CSS / screen） */
   sx: number;
   sy: number;
   /** 窗口起点（physical） */
   wx: number;
   wy: number;
+  /** devicePixelRatio / Tauri scaleFactor */
+  scale: number;
+  ready: boolean;
   moved: boolean;
+  /** rAF 合并，避免 IPC 排队导致越拖越慢 */
+  raf: number | null;
+  pendingX: number;
+  pendingY: number;
 };
 
 async function copyText(text: string): Promise<boolean> {
@@ -83,7 +95,6 @@ export function PetApp() {
 
   const dragRef = useRef<DragSession | null>(null);
   const lastClickRef = useRef(0);
-  const draggingRef = useRef(false);
 
   const applyMode = useCallback(async (next: Mode) => {
     setMode(next);
@@ -328,31 +339,55 @@ export function PetApp() {
     setNote(ok ? `已复制「${label}」` : '复制失败，请手动选中');
   };
 
+  const flushDragPosition = (d: DragSession) => {
+    d.raf = null;
+    const win = getCurrentWindow();
+    void win
+      .setPosition(new PhysicalPosition(d.pendingX, d.pendingY))
+      .catch(() => {
+        /* */
+      });
+  };
+
   const onAvatarPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     e.preventDefault();
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture?.(e.pointerId);
-    draggingRef.current = false;
 
-    // 同步记下指针；窗口坐标异步补上
+    const dpr =
+      typeof window !== 'undefined' && window.devicePixelRatio
+        ? window.devicePixelRatio
+        : 1;
+
     dragRef.current = {
       pointerId: e.pointerId,
       sx: e.screenX,
       sy: e.screenY,
       wx: 0,
       wy: 0,
+      scale: dpr,
+      ready: false,
       moved: false,
+      raf: null,
+      pendingX: 0,
+      pendingY: 0,
     };
 
     void (async () => {
       try {
         const win = getCurrentWindow();
-        const pos = await win.outerPosition(); // physical
+        const [pos, scale] = await Promise.all([
+          win.outerPosition(),
+          win.scaleFactor(),
+        ]);
         const d = dragRef.current;
         if (!d || d.pointerId !== e.pointerId) return;
         d.wx = pos.x;
         d.wy = pos.y;
+        // 以 Tauri scale 为准（与 outerPosition 同一套坐标系）
+        d.scale = scale || dpr || 1;
+        d.ready = true;
       } catch {
         /* 非 Tauri */
       }
@@ -361,32 +396,37 @@ export function PetApp() {
 
   const onAvatarPointerMove = (e: React.PointerEvent) => {
     const d = dragRef.current;
-    if (!d || d.pointerId !== e.pointerId) return;
-    const dx = e.screenX - d.sx;
-    const dy = e.screenY - d.sy;
-    // 超过阈值才算拖
-    if (!d.moved) {
-      if (dx * dx + dy * dy < 36) return;
-      d.moved = true;
-      draggingRef.current = true;
-    }
-    // 还没拿到初始窗口坐标时跳过本帧
-    if (d.wx === 0 && d.wy === 0 && d.sx === e.screenX) return;
+    if (!d || d.pointerId !== e.pointerId || !d.ready) return;
 
-    // 跟手：物理像素（与 outerPosition 一致）
-    void getCurrentWindow()
-      .setPosition(new PhysicalPosition(Math.round(d.wx + dx), Math.round(d.wy + dy)))
-      .catch(() => {
-        /* */
-      });
+    // CSS 像素位移
+    const dxCss = e.screenX - d.sx;
+    const dyCss = e.screenY - d.sy;
+    if (!d.moved) {
+      if (dxCss * dxCss + dyCss * dyCss < 25) return;
+      d.moved = true;
+    }
+
+    // → 物理像素（Retina 下 scale≈2，必须乘，否则半速）
+    const scale = d.scale > 0 ? d.scale : 1;
+    d.pendingX = Math.round(d.wx + dxCss * scale);
+    d.pendingY = Math.round(d.wy + dyCss * scale);
+
+    // 一帧最多一次 setPosition，避免 IPC 堆积造成拖不动
+    if (d.raf == null) {
+      d.raf = window.requestAnimationFrame(() => flushDragPosition(d));
+    }
   };
 
   const onAvatarPointerUp = (e: React.PointerEvent) => {
     const d = dragRef.current;
     if (!d || d.pointerId !== e.pointerId) return;
     const wasDrag = d.moved;
+    if (d.raf != null) {
+      cancelAnimationFrame(d.raf);
+      // 松手前刷最后一帧
+      if (d.ready && d.moved) flushDragPosition(d);
+    }
     dragRef.current = null;
-    draggingRef.current = false;
     try {
       (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
     } catch {
@@ -394,7 +434,6 @@ export function PetApp() {
     }
     if (wasDrag) return;
 
-    // 单击 / 双击
     const now = Date.now();
     if (now - lastClickRef.current < 380) {
       lastClickRef.current = 0;
@@ -407,9 +446,10 @@ export function PetApp() {
   };
 
   const onAvatarPointerCancel = (e: React.PointerEvent) => {
-    if (dragRef.current?.pointerId === e.pointerId) {
+    const d = dragRef.current;
+    if (d?.pointerId === e.pointerId) {
+      if (d.raf != null) cancelAnimationFrame(d.raf);
       dragRef.current = null;
-      draggingRef.current = false;
     }
   };
 

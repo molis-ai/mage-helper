@@ -29,6 +29,7 @@ pub struct SkillCard {
 }
 
 /// 来自本地实体的上下文信号（给 user prompt，不用于关键词打分）
+/// 人物/项目字段与 `person_names` / `project_names` **下标对齐**，避免风险池串项目。
 #[derive(Debug, Clone, Default)]
 pub struct EntitySignals {
     pub world_who: String,
@@ -39,9 +40,30 @@ pub struct EntitySignals {
     pub person_names: Vec<String>,
     pub person_how: Vec<String>,
     pub person_cares: Vec<String>,
+    /// 与 person_names 对齐的备注
+    pub person_notes: Vec<String>,
     pub project_names: Vec<String>,
+    /// 与 project_names 对齐：目标 / 风险 / 卡点 / 决策（各自已 join）
+    pub project_goals: Vec<String>,
     pub project_risks: Vec<String>,
     pub project_blockers: Vec<String>,
+    pub project_decisions: Vec<String>,
+}
+
+fn take_join(items: &[String], max_items: usize, max_chars: usize) -> String {
+    let joined = items
+        .iter()
+        .take(max_items)
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("；");
+    if joined.chars().count() <= max_chars {
+        joined
+    } else {
+        let t: String = joined.chars().take(max_chars).collect();
+        format!("{t}…")
+    }
 }
 
 impl EntitySignals {
@@ -70,17 +92,24 @@ impl EntitySignals {
                 }
             });
         }
-        for p in plist.into_iter().take(10) {
+        // 挂接优先：最多 12 人，给画像更完整的空间
+        for p in plist.into_iter().take(12) {
             s.person_names.push(p.name.clone());
-            if !p.role_hint.is_empty() {
-                s.person_roles.push(p.role_hint.clone());
+            s.person_roles.push(p.role_hint.clone());
+            s.person_how.push(p.how_to_work.clone());
+            s.person_cares.push(p.cares_about.clone());
+            let mut note = p.notes.clone();
+            if !p.candidate_updates.is_empty() {
+                let last = p.candidate_updates.last().map(|x| x.as_str()).unwrap_or("");
+                if !last.is_empty() {
+                    if note.is_empty() {
+                        note = format!("近况:{last}");
+                    } else {
+                        note = format!("{note}；近况:{last}");
+                    }
+                }
             }
-            if !p.how_to_work.is_empty() {
-                s.person_how.push(p.how_to_work.clone());
-            }
-            if !p.cares_about.is_empty() {
-                s.person_cares.push(p.cares_about.clone());
-            }
+            s.person_notes.push(note);
         }
 
         let mut jlist: Vec<&Project> = projects.iter().collect();
@@ -93,10 +122,15 @@ impl EntitySignals {
                 }
             });
         }
-        for p in jlist.into_iter().take(8) {
+        for p in jlist.into_iter().take(10) {
             s.project_names.push(p.name.clone());
-            s.project_risks.extend(p.risks.iter().cloned());
-            s.project_blockers.extend(p.blockers.iter().cloned());
+            s.project_goals.push(p.goal_one_liner.clone());
+            s.project_risks
+                .push(take_join(&p.risks, 5, 120));
+            s.project_blockers
+                .push(take_join(&p.blockers, 5, 120));
+            s.project_decisions
+                .push(take_join(&p.decisions, 4, 100));
         }
         s
     }
@@ -106,6 +140,7 @@ impl EntitySignals {
         if !self.world_who.is_empty()
             || !self.world_where.is_empty()
             || !self.world_tone.is_empty()
+            || !self.world_with.is_empty()
         {
             parts.push(format!(
                 "战场：who={} where={} with={:?} tone={}",
@@ -121,22 +156,38 @@ impl EntitySignals {
                     let role = self.person_roles.get(i).map(|s| s.as_str()).unwrap_or("");
                     let how = self.person_how.get(i).map(|s| s.as_str()).unwrap_or("");
                     let cares = self.person_cares.get(i).map(|s| s.as_str()).unwrap_or("");
-                    format!("- {n}（{role}）合作:{how} 关心:{cares}")
+                    let notes = self.person_notes.get(i).map(|s| s.as_str()).unwrap_or("");
+                    if notes.is_empty() {
+                        format!("- {n}（{role}）合作:{how} 关心:{cares}")
+                    } else {
+                        format!("- {n}（{role}）合作:{how} 关心:{cares} 备注:{notes}")
+                    }
                 })
                 .collect();
             parts.push(format!("已知人物：\n{}", lines.join("\n")));
         }
         if !self.project_names.is_empty() {
-            let risks: Vec<&str> = self
-                .project_risks
-                .iter()
-                .take(6)
-                .map(|s| s.as_str())
-                .collect();
             let lines: Vec<String> = self
                 .project_names
                 .iter()
-                .map(|n| format!("- {n} 风险样本:{risks:?}"))
+                .enumerate()
+                .map(|(i, n)| {
+                    let goal = self.project_goals.get(i).map(|s| s.as_str()).unwrap_or("");
+                    let risks = self.project_risks.get(i).map(|s| s.as_str()).unwrap_or("");
+                    let blockers = self
+                        .project_blockers
+                        .get(i)
+                        .map(|s| s.as_str())
+                        .unwrap_or("");
+                    let decisions = self
+                        .project_decisions
+                        .get(i)
+                        .map(|s| s.as_str())
+                        .unwrap_or("");
+                    format!(
+                        "- {n} 目标:{goal} 风险:[{risks}] 卡点:[{blockers}] 决策:[{decisions}]"
+                    )
+                })
                 .collect();
             parts.push(format!("已知项目：\n{}", lines.join("\n")));
         }

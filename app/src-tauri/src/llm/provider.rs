@@ -89,6 +89,8 @@ pub struct ChatResponse {
     pub content: String,
     pub tool_calls: Vec<ToolCall>,
     /// finish_reason: stop | tool_calls | …
+    /// 解析自 API；tool 循环优先看 `tool_calls` 非空，本字段供日志/调试与兼容
+    #[allow(dead_code)]
     pub finish_reason: String,
 }
 

@@ -1,13 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { getWorld, saveWorld, type WorldProfile } from '../lib/ipc';
 import {
-  AUTHOR_EMAIL,
-  AUTHOR_MAILTO,
   MAGE_TONE_OPTIONS,
   pickRandomTone,
   quipForTone,
   styleBlurbForTone,
 } from '../lib/mageTone';
+import {
+  AUTHOR_EMAIL,
+  MAIL_CLIENTS,
+  detectMailEnvironment,
+  openComposeMail,
+  suggestDefaultMailClient,
+  type MailClientId,
+} from '../lib/contactMail';
 import { MageAvatar, MageBubble } from '../components/MageAvatar';
 import { Btn } from '../components/ui';
 
@@ -19,6 +25,10 @@ export function IdealMagePage({
   const [world, setWorld] = useState<WorldProfile | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [quipFlash, setQuipFlash] = useState(0);
+  const [mailBusy, setMailBusy] = useState(false);
+  const [mailNote, setMailNote] = useState<string | null>(null);
+  const mailEnv = useMemo(() => detectMailEnvironment(), []);
+  const defaultClient = useMemo(() => suggestDefaultMailClient(), []);
 
   useEffect(() => {
     getWorld()
@@ -50,6 +60,19 @@ export function IdealMagePage({
   const randomStyle = async () => {
     const next = pickRandomTone();
     await setTone(next);
+  };
+
+  const sendMail = async (client: MailClientId) => {
+    setMailBusy(true);
+    setMailNote(null);
+    try {
+      const r = await openComposeMail(client, { to: AUTHOR_EMAIL });
+      setMailNote(r.message);
+    } catch (e) {
+      setMailNote(`打开失败：${e}`);
+    } finally {
+      setMailBusy(false);
+    }
   };
 
   return (
@@ -104,14 +127,54 @@ export function IdealMagePage({
       <section className="panel" data-testid="ideal-mage-contact">
         <h2>找马哥作者聊聊</h2>
         <p className="muted" style={{ fontWeight: 600, lineHeight: 1.55 }}>
-          吐槽、想加风格、发现 bug，或只是想说「这馊主意还行」——点邮箱直接写信：
+          吐槽、想加风格、发现 bug，或只是想说「这馊主意还行」：
         </p>
-        <a className="ideal-mage-mail" href={AUTHOR_MAILTO}>
+        <button
+          type="button"
+          className="ideal-mage-mail ideal-mage-mail-btn"
+          data-testid="author-email-primary"
+          disabled={mailBusy}
+          onClick={() => void sendMail(defaultClient)}
+        >
           {AUTHOR_EMAIL}
-        </a>
-        <p className="muted small" style={{ marginTop: 8 }}>
-          点击将打开系统邮件（mailto）。
+        </button>
+        <p className="muted small" style={{ marginTop: 8, fontWeight: 600, lineHeight: 1.5 }}>
+          {mailEnv.hint}
+          {!mailEnv.isTauri && '（当前非桌面壳，系统邮件可能无效）'}
         </p>
+
+        <div className="mail-client-grid" data-testid="mail-client-picker">
+          {MAIL_CLIENTS.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className={
+                defaultClient === c.id ? 'mail-client-card active' : 'mail-client-card'
+              }
+              data-mail-client={c.id}
+              disabled={mailBusy}
+              onClick={() => void sendMail(c.id)}
+            >
+              <strong>{c.label}</strong>
+              <span className="muted small">{c.short}</span>
+              {c.needsWebLogin && (
+                <span className="mail-login-tag">需浏览器已登录</span>
+              )}
+            </button>
+          ))}
+        </div>
+        <p className="muted small" style={{ marginTop: 10, fontWeight: 600 }}>
+          无法检测 Gmail/Outlook 是否已登录——若弹出登录页，登录后即可继续写信。上次选用的方式会记住。
+        </p>
+        {mailNote && (
+          <div
+            className={mailNote.includes('失败') || mailNote.includes('无法') ? 'error' : 'status'}
+            data-testid="mail-open-status"
+            role="status"
+          >
+            {mailNote}
+          </div>
+        )}
       </section>
 
       <section className="panel ideal-mage-fun">

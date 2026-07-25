@@ -111,11 +111,15 @@ export function CommandPalette({
       case 'action':
         if (hit.id === 'action:rescue') navigate({ name: 'rescue' });
         else if (hit.id === 'action:today') navigate({ name: 'today' });
+        else if (hit.id === 'action:calendar') navigate({ name: 'calendar' });
         else if (hit.id === 'action:cases') navigate({ name: 'cases' });
         else if (hit.id === 'action:people') navigate({ name: 'people' });
         else if (hit.id === 'action:projects') navigate({ name: 'projects' });
         else if (hit.id === 'action:ideas') navigate({ name: 'ideas' });
-        else if (hit.id === 'action:settings') navigate({ name: 'settings' });
+        else if (hit.id === 'action:settings' || hit.id === 'action:settingsModels')
+          navigate({ name: 'settingsModels' });
+        else if (hit.id === 'action:settingsIm') navigate({ name: 'settingsIm' });
+        else if (hit.id === 'action:settingsMore') navigate({ name: 'settingsMore' });
         else if (hit.id === 'action:idealMage') navigate({ name: 'idealMage' });
         break;
       case 'case':

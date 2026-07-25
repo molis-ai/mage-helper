@@ -1,8 +1,7 @@
-use crate::llm::provider::{CanonicalRequest, ChatResponse, TokenChunk, ToolCall};
+use crate::llm::provider::{CanonicalRequest, ChatResponse, ToolCall};
 use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use serde_json::Value;
-use tauri::ipc::Channel;
 
 /// 非流式：一次返回完整内容 + 可选 tool_calls。
 pub async fn chat(http: &reqwest::Client, req: CanonicalRequest) -> Result<String, String> {
@@ -38,12 +37,15 @@ pub async fn chat_raw(http: &reqwest::Client, req: CanonicalRequest) -> Result<C
     Ok(parse_chat_response(&v))
 }
 
-/// 流式：逐 token 经 Channel 推送。
-pub async fn chat_stream(
+/// 流式：token 经闭包推送（服务层追问 / 单测可注入收集器）
+pub async fn chat_stream_emit<F>(
     http: &reqwest::Client,
     req: CanonicalRequest,
-    on_token: Channel<TokenChunk>,
-) -> Result<(), String> {
+    on_token: &mut F,
+) -> Result<(), String>
+where
+    F: FnMut(String) -> Result<(), String>,
+{
     let body = build_body(&req, true);
     let url = chat_url(&req.base_url);
     let resp = http
@@ -70,11 +72,7 @@ pub async fn chat_stream(
         };
         if let Some(delta) = v["choices"][0]["delta"]["content"].as_str() {
             if !delta.is_empty() {
-                on_token
-                    .send(TokenChunk {
-                        content: delta.to_string(),
-                    })
-                    .map_err(|e| format!("Channel 发送失败: {e}"))?;
+                on_token(delta.to_string())?;
             }
         }
     }
@@ -190,9 +188,15 @@ fn format_llm_http_error(status: u16, body: &str, base_url: &str) -> String {
 }
 
 fn build_body(req: &CanonicalRequest, stream: bool) -> Value {
+    use crate::llm::provider::Message;
     let mut messages: Vec<Value> = Vec::new();
     if let Some(sys) = &req.system_prompt {
-        messages.push(serde_json::json!({ "role": "system", "content": sys }));
+        // 与 Message::system 同源构造，避免手写 role 字符串分叉
+        let sys_msg = Message::system(sys.as_str());
+        messages.push(serde_json::json!({
+            "role": sys_msg.role,
+            "content": sys_msg.content,
+        }));
     }
     for m in &req.messages {
         let mut obj = serde_json::Map::new();

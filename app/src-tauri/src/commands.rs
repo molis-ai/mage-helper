@@ -1,4 +1,4 @@
-use crate::calendar::{self, CalendarEvent};
+use crate::calendar::{self, CalendarEvent, CalendarSourceStatus, EventInput, TimeRange};
 use crate::domain::{
     Case, CaseGroups, EgressAuditEntry, EntityEnrichment, Fact, Idea, Material, Person,
     PersonCandidate, PersonDetail, Project, ProjectDetail, ResolveAnswers, ShareSnapshot,
@@ -21,82 +21,75 @@ pub async fn get_upcoming_events(minutes: i64) -> Result<Vec<CalendarEvent>, Str
         .map_err(|e| format!("日历任务失败: {e}"))?
 }
 
+/// 按时间范围列出多源事件；`source_id` 可选过滤
 #[tauri::command]
-pub fn refresh_calendar_cache() -> Result<(), String> {
-    calendar::clear_cache();
-    Ok(())
+pub async fn calendar_list_range(
+    state: State<'_, AppState>,
+    start: String,
+    end: String,
+    source_id: Option<String>,
+) -> Result<Vec<CalendarEvent>, String> {
+    calendar::list_range(
+        &state,
+        TimeRange { start, end },
+        source_id,
+    )
+    .await
 }
 
 #[tauri::command]
-pub async fn prepare_meeting(
-    state: State<'_, AppState>,
-    provider: String,
-    model: Option<String>,
-    event: CalendarEvent,
-) -> Result<String, String> {
-    let preset = find_provider(&provider).ok_or("provider 不存在")?;
-    let api_key = secrets::get_key(&provider)?
-        .ok_or("未配置该 provider 的 API Key，请先在设置中添加")?;
-    let model = normalize_model(&model.unwrap_or_else(|| preset.default_model.to_string()));
-
-    let venue = event
-        .meeting_url
-        .as_ref()
-        .or(event.location.as_ref())
-        .map(|s| s.as_str())
-        .unwrap_or("无");
-    let attendees = if event.attendees.is_empty() {
-        "无".to_string()
-    } else {
-        event.attendees.join("、")
-    };
-    let user_prompt = format!(
-        "会议信息：\n- 标题：{}\n- 时间：{} 至 {}\n- 参会人：{}\n- 地点/链接：{}\n\n请基于方法论生成会前准备卡片。信息不全处明确标注需补充项，不要编造。",
-        event.title, event.start, event.end, attendees, venue
-    );
-
-    let req = CanonicalRequest {
-        base_url: preset.base_url.to_string(),
-        api_key,
-        model,
-        messages: vec![Message::user(user_prompt)],
-        system_prompt: Some(llm::skills::system_prompt_for_meeting_prep()),
-        temperature: Some(0.7),
-        max_tokens: Some(2048),
-        tools: None,
-        tool_choice: None,
-    };
-    llm::openai_compat::chat(&state.http, req).await
+pub fn calendar_source_status() -> Vec<CalendarSourceStatus> {
+    calendar::list_source_status()
 }
 
 #[tauri::command]
-pub async fn chat_stream(
+pub async fn calendar_create_event(
     state: State<'_, AppState>,
-    provider: String,
-    model: Option<String>,
-    message: String,
-    history: Vec<Message>,
-    on_token: Channel<TokenChunk>,
+    source_id: String,
+    event: EventInput,
+) -> Result<CalendarEvent, String> {
+    calendar::create_event(&state, source_id, event).await
+}
+
+#[tauri::command]
+pub async fn calendar_update_event(
+    state: State<'_, AppState>,
+    event_id: String,
+    source_id: Option<String>,
+    event: EventInput,
+) -> Result<CalendarEvent, String> {
+    calendar::update_event(&state, event_id, source_id, event).await
+}
+
+#[tauri::command]
+pub async fn calendar_delete_event(
+    state: State<'_, AppState>,
+    event_id: String,
+    source_id: Option<String>,
 ) -> Result<(), String> {
-    let preset = find_provider(&provider).ok_or("provider 不存在")?;
-    let api_key = secrets::get_key(&provider)?.ok_or("未配置该 provider 的 API Key")?;
-    let model = normalize_model(&model.unwrap_or_else(|| preset.default_model.to_string()));
+    calendar::delete_event(&state, event_id, source_id).await
+}
 
-    let mut messages = history;
-    messages.push(Message::user(message));
+#[tauri::command]
+pub fn calendar_save_token(
+    source_id: String,
+    token: String,
+    extra: Option<String>,
+) -> Result<(), String> {
+    calendar::save_source_token(&source_id, &token, extra.as_deref())
+}
 
-    let req = CanonicalRequest {
-        base_url: preset.base_url.to_string(),
-        api_key,
-        model,
-        messages,
-        system_prompt: Some(llm::skills::system_prompt_for_meeting_prep()),
-        temperature: Some(0.7),
-        max_tokens: Some(4096),
-        tools: None,
-        tool_choice: None,
-    };
-    llm::openai_compat::chat_stream(&state.http, req, on_token).await
+#[tauri::command]
+pub fn calendar_clear_token(source_id: String) -> Result<(), String> {
+    calendar::clear_source_token(&source_id)
+}
+
+#[tauri::command]
+pub async fn calendar_probe_source(
+    state: State<'_, AppState>,
+    source_id: String,
+) -> Result<String, String> {
+    calendar::probe_source(&state, &source_id).await
 }
 
 #[tauri::command]
@@ -118,6 +111,7 @@ pub fn list_providers() -> Vec<ProviderInfo> {
             name: p.name.into(),
             base_url: p.base_url.into(),
             default_model: p.default_model.into(),
+            model_hint: crate::state::provider_model_hint(p.id).into(),
             has_key: secrets::get_key(p.id).unwrap_or(None).is_some(),
         })
         .collect()
@@ -322,15 +316,29 @@ pub fn export_share_h5_payload(share_id: String) -> Result<String, String> {
     services::export_share_h5_payload(&share_id)
 }
 
+/// 工作台流式追问：token 经 Channel 推送；无 Key 时离线分块降级
 #[tauri::command]
-pub async fn case_followup(
+pub async fn case_followup_stream(
     state: State<'_, AppState>,
     case_id: String,
     question: String,
     provider: Option<String>,
     model: Option<String>,
-) -> Result<String, String> {
-    services::case_followup(&state, &case_id, question, provider, model).await
+    on_token: Channel<TokenChunk>,
+) -> Result<(), String> {
+    services::case_followup_stream(
+        &state,
+        &case_id,
+        question,
+        provider,
+        model,
+        |content| {
+            on_token
+                .send(TokenChunk { content })
+                .map_err(|e| format!("Channel 发送失败: {e}"))
+        },
+    )
+    .await
 }
 
 #[tauri::command]
@@ -353,8 +361,34 @@ pub fn create_rescue_case(
     input: String,
     materials: Vec<Material>,
     chip: Option<String>,
+    idea_id: Option<String>,
 ) -> Result<Case, String> {
-    services::create_rescue_case(input, materials, chip)
+    services::create_rescue_case_with_idea(input, materials, chip, idea_id)
+}
+
+#[tauri::command]
+pub fn set_case_idea_ref(case_id: String, idea_id: Option<String>) -> Result<Case, String> {
+    services::set_case_idea_ref(&case_id, idea_id)
+}
+
+#[tauri::command]
+pub fn list_ideas_filtered(
+    who: Option<String>,
+    what: Option<String>,
+    situation: Option<String>,
+    favorites_only: Option<bool>,
+) -> Result<Vec<crate::domain::Idea>, String> {
+    services::list_ideas_filtered(who, what, situation, favorites_only.unwrap_or(false))
+}
+
+#[tauri::command]
+pub fn list_favorite_idea_ids() -> Result<Vec<String>, String> {
+    services::list_favorite_idea_ids()
+}
+
+#[tauri::command]
+pub fn toggle_favorite_idea(idea_id: String) -> Result<Vec<String>, String> {
+    services::toggle_favorite_idea(idea_id)
 }
 
 #[tauri::command]
@@ -507,6 +541,28 @@ pub fn list_persons() -> Result<Vec<Person>, String> {
 }
 
 #[tauri::command]
+pub fn list_person_relations(
+    person_id: Option<String>,
+) -> Result<Vec<crate::domain::PersonRelationView>, String> {
+    services::list_person_relations(person_id.as_deref())
+}
+
+#[tauri::command]
+pub fn upsert_person_relation(
+    from_id: String,
+    to_id: String,
+    kind: String,
+    note: Option<String>,
+) -> Result<crate::domain::PersonRelationView, String> {
+    services::upsert_person_relation(from_id, to_id, kind, note.unwrap_or_default())
+}
+
+#[tauri::command]
+pub fn delete_person_relation(relation_id: String) -> Result<(), String> {
+    services::delete_person_relation(&relation_id)
+}
+
+#[tauri::command]
 pub fn apply_person_candidate(
     case_id: String,
     candidate: PersonCandidate,
@@ -580,8 +636,10 @@ async fn prepare_meeting_inner(
     } else {
         event.attendees.join("、")
     };
+    // 战场 + 参会人模糊匹配本地人物/关系/开放事情
+    let local_ctx = services::meeting_prep_local_context(&event.attendees, &event.title);
     let user_prompt = format!(
-        "会议信息：\n- 标题：{}\n- 时间：{} 至 {}\n- 参会人：{}\n- 地点/链接：{}\n\n请基于方法论生成会前准备卡片。",
+        "{local_ctx}\n\n会议信息：\n- 标题：{}\n- 时间：{} 至 {}\n- 参会人：{}\n- 地点/链接：{}\n\n请基于方法论与上方本地上下文生成会前准备卡片；点名权力结构与待确认事项；勿编造未给事实。",
         event.title, event.start, event.end, attendees, venue
     );
     let req = CanonicalRequest {
@@ -651,18 +709,122 @@ pub async fn im_probe_feishu(state: State<'_, AppState>) -> Result<String, Strin
 }
 
 #[tauri::command]
-pub fn im_feishu_setup_hint() -> String {
-    crate::im::FEISHU_SETUP_HINT.to_string()
+pub fn im_save_slack_creds(bot_token: String, app_token: Option<String>) -> Result<(), String> {
+    crate::im::save_slack_creds(&bot_token, app_token.as_deref())
+}
+
+#[tauri::command]
+pub fn im_ingest_slack_json(case_id: Option<String>, event_json: String) -> Result<Case, String> {
+    crate::im::ingest_slack_event_json(case_id.as_deref(), &event_json)
+}
+
+#[tauri::command]
+pub async fn im_probe_slack(state: State<'_, AppState>) -> Result<String, String> {
+    crate::im::probe_slack_connection(&state.http).await
+}
+
+#[tauri::command]
+pub fn im_daemon_set(wanted: bool) -> Result<crate::im::DaemonStatus, String> {
+    crate::im::daemon_set_wanted(wanted)
+}
+
+#[tauri::command]
+pub fn im_daemon_status() -> Result<crate::im::DaemonStatus, String> {
+    crate::im::daemon_status()
+}
+
+#[tauri::command]
+pub fn im_daemon_tick() -> Result<crate::im::DaemonTickResult, String> {
+    // 真拉取（Telegram getUpdates 等），非空心跳
+    crate::im::tick_resident()
+}
+
+#[tauri::command]
+pub fn build_share_h5_link(share_id: String) -> Result<String, String> {
+    services::build_share_h5_link(&share_id)
 }
 
 // ── OCR ──────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn ocr_image_to_case(case_id: String, image_base64: String, source: Option<String>) -> Result<Case, String> {
-    crate::ocr::ocr_base64_to_case(&case_id, &image_base64, source.as_deref().unwrap_or("image"))
+pub async fn ocr_image_to_case(
+    state: State<'_, AppState>,
+    case_id: String,
+    image_base64: String,
+    source: Option<String>,
+    provider: Option<String>,
+    model: Option<String>,
+) -> Result<Case, String> {
+    crate::ocr::ocr_base64_to_case_smart(
+        &state,
+        &case_id,
+        &image_base64,
+        source.as_deref().unwrap_or("image"),
+        provider,
+        model,
+    )
+    .await
+}
+
+// ── 数据备份 / 桌面壳 ──────────────────────────────────────────
+
+/// 导出本地全库 JSON（不含钥匙串 API Key）
+#[tauri::command]
+pub fn export_app_data() -> Result<String, String> {
+    services::export_app_data_json()
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopShellStatus {
+    pub tray_shipped: bool,
+    pub tray_note: String,
+    pub autostart_supported: bool,
+    pub autostart_enabled: Option<bool>,
+    pub autostart_note: String,
+}
+
+/// 托盘 / 开机自启状态（不可用时诚实说明）
+#[tauri::command]
+pub fn desktop_shell_status(app: tauri::AppHandle) -> DesktopShellStatus {
+    use tauri_plugin_autostart::ManagerExt;
+    let (autostart_supported, autostart_enabled, autostart_note) = match app.autolaunch().is_enabled()
+    {
+        Ok(on) => (
+            true,
+            Some(on),
+            if on {
+                "开机自启已开启（LaunchAgent）".to_string()
+            } else {
+                "开机自启已关闭，可在设置中开启".to_string()
+            },
+        ),
+        Err(e) => (
+            false,
+            None,
+            format!("开机自启不可用或未授权：{e}（功能已 shipped，可稍后在本机重试）"),
+        ),
+    };
+    DesktopShellStatus {
+        tray_shipped: true,
+        tray_note: "菜单栏托盘：显示窗口 / 退出（启动时注册；无图标则控制台降级说明）"
+            .into(),
+        autostart_supported,
+        autostart_enabled,
+        autostart_note,
+    }
 }
 
 #[tauri::command]
-pub fn ocr_image_preview(image_base64: String) -> Result<String, String> {
-    crate::ocr::ocr_base64_preview(&image_base64)
+pub fn desktop_autostart_set(app: tauri::AppHandle, enabled: bool) -> Result<DesktopShellStatus, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let al = app.autolaunch();
+    if enabled {
+        al.enable()
+            .map_err(|e| format!("开启开机自启失败: {e}"))?;
+    } else {
+        al.disable()
+            .map_err(|e| format!("关闭开机自启失败: {e}"))?;
+    }
+    Ok(desktop_shell_status(app))
 }

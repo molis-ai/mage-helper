@@ -2,34 +2,32 @@ import { useEffect, useState } from 'react';
 import {
   clearEgressAudits,
   deleteApiKey,
+  desktopAutostartSet,
+  desktopShellStatus,
+  exportAppData,
   getStoredModel,
+  getStoredModelForProvider,
   getStoredProvider,
   getWorld,
-  imClearToken,
-  imIngestFeishuJson,
-  imIngestForward,
-  imIngestTelegramJson,
-  imProbeFeishu,
-  imSaveFeishuCreds,
-  imSaveToken,
-  imSetAdapter,
-  imSetEnabled,
-  imStatus,
   listEgressAudits,
   listProviders,
+  resolveModelForProvider,
   saveApiKey,
   saveWorld,
-  setStoredModel,
+  setStoredModelForProvider,
   setStoredProvider,
   testApiKey,
+  type DesktopShellStatus,
   type EgressAuditEntry,
-  type ImStatus,
   type ProviderInfo,
   type WorldProfile,
 } from '../lib/ipc';
 import { MageBubble } from '../components/MageAvatar';
-import { Btn } from '../components/ui';
+import { Btn, Select } from '../components/ui';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ImConnectorPanel } from '../components/ImConnectorPanel';
+import { CalendarConnectPanel } from '../components/CalendarConnectPanel';
+import type { Route } from '../lib/types';
 
 const PURPOSE_LABEL: Record<string, string> = {
   analyze: '拆局',
@@ -42,6 +40,8 @@ const PURPOSE_LABEL: Record<string, string> = {
   other: '其他',
 };
 
+export type SettingsSection = 'models' | 'im' | 'more';
+
 type ConfirmSpec = {
   title: string;
   body?: string;
@@ -50,11 +50,15 @@ type ConfirmSpec = {
 };
 
 export function SettingsPage({
+  section = 'models',
   onProvidersChange,
   onWorldChange,
+  navigate,
 }: {
+  section?: SettingsSection;
   onProvidersChange: (p: ProviderInfo[], active: string, model: string | null) => void;
   onWorldChange?: (w: WorldProfile) => void;
+  navigate?: (r: Route) => void;
 }) {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [active, setActive] = useState(getStoredProvider());
@@ -65,20 +69,81 @@ export function SettingsPage({
   const [audits, setAudits] = useState<EgressAuditEntry[]>([]);
   const [auditErr, setAuditErr] = useState<string | null>(null);
   const [auditOpen, setAuditOpen] = useState(false);
-  const [im, setIm] = useState<ImStatus | null>(null);
-  const [imToken, setImToken] = useState('');
-  const [imFixture, setImFixture] = useState('');
-  const [imCaseId, setImCaseId] = useState('');
-  const [feishuAppId, setFeishuAppId] = useState('');
-  const [feishuSecret, setFeishuSecret] = useState('');
-  const [imAdapter, setImAdapterLocal] = useState<'telegram' | 'feishu' | 'forward'>('feishu');
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [shell, setShell] = useState<DesktopShellStatus | null>(null);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [autoBusy, setAutoBusy] = useState(false);
+  /** 用户手输的模型 id（当前 active provider） */
+  const [modelDraft, setModelDraft] = useState(() => {
+    const pid = getStoredProvider();
+    return getStoredModelForProvider(pid) || getStoredModel() || '';
+  });
+
+  const catalogDefault = (providerId: string) =>
+    providers.find((p) => p.id === providerId)?.default_model ?? null;
+
+  const resolvedModel = (providerId: string) =>
+    resolveModelForProvider(providerId, catalogDefault(providerId));
 
   const refresh = async () => {
     const list = await listProviders();
     setProviders(list);
-    onProvidersChange(list, active, getStoredModel());
+    const m = resolveModelForProvider(
+      active,
+      list.find((p) => p.id === active)?.default_model,
+    );
+    if (m && !modelDraft.trim()) setModelDraft(m);
+    onProvidersChange(list, active, m);
+  };
+
+  const refreshShell = async () => {
+    try {
+      setShell(await desktopShellStatus());
+    } catch {
+      setShell({
+        trayShipped: true,
+        trayNote: '托盘状态暂不可读（非桌面壳或权限限制）',
+        autostartSupported: false,
+        autostartEnabled: null,
+        autostartNote: '开机自启探测失败，已诚实降级',
+      });
+    }
+  };
+
+  const doExportBackup = async () => {
+    setExportBusy(true);
+    setStatus(null);
+    try {
+      const json = await exportAppData();
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const day = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `mage-helper-backup-${day}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatus('已导出本地备份 JSON（不含钥匙串 Key）');
+    } catch (e) {
+      setStatus(`导出失败：${String(e)}`);
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
+  const toggleAutostart = async (on: boolean) => {
+    setAutoBusy(true);
+    try {
+      const next = await desktopAutostartSet(on);
+      setShell(next);
+      setStatus(on ? '已请求开启开机自启' : '已关闭开机自启');
+    } catch (e) {
+      setStatus(`开机自启：${String(e)}`);
+      await refreshShell();
+    } finally {
+      setAutoBusy(false);
+    }
   };
 
   const refreshAudits = async () => {
@@ -91,20 +156,14 @@ export function SettingsPage({
     }
   };
 
-  const refreshIm = async () => {
-    try {
-      setIm(await imStatus());
-    } catch {
-      setIm(null);
-    }
-  };
-
   useEffect(() => {
-    refresh();
-    getWorld().then(setWorld).catch(() => setWorld(null));
-    refreshIm();
+    if (section === 'models') refresh();
+    if (section === 'more') {
+      getWorld().then(setWorld).catch(() => setWorld(null));
+      refreshShell();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [section]);
 
   const save = async (id: string) => {
     const key = keys[id];
@@ -133,12 +192,12 @@ export function SettingsPage({
             ? 'MiniMax 国际测连通过 ✓（国内 Key 请改用「MiniMax 国内」）'
             : `${id} Key 验证通过 ✓`,
       );
-      // 测连成功后自动切到该 provider
       setActive(id);
       setStoredProvider(id);
       const p = providers.find((x) => x.id === id);
-      const model = p?.default_model ?? null;
-      setStoredModel(model);
+      const model = resolveModelForProvider(id, p?.default_model);
+      if (model) setStoredModelForProvider(id, model);
+      setModelDraft(model || p?.default_model || '');
       onProvidersChange(await listProviders(), id, model);
     } catch (e) {
       const msg = String(e);
@@ -147,7 +206,7 @@ export function SettingsPage({
           id === 'minimax'
             ? ' —— 若是国内 Key，请改选「MiniMax 国内」再测。'
             : id === 'minimax-cn'
-              ? ' —— 确认 Key 来自 platform.minimaxi.com，模型 MiniMax-M3。'
+              ? ' —— 确认 Key 来自 platform.minimaxi.com，并检查下方手输模型 id。'
               : ''
         }`,
       );
@@ -160,9 +219,35 @@ export function SettingsPage({
     setActive(id);
     setStoredProvider(id);
     const p = providers.find((x) => x.id === id);
-    const model = p?.default_model ?? null;
-    setStoredModel(model);
+    // 切换 provider：用该 provider 已保存的手输模型，否则填入推荐默认供编辑
+    const model = resolveModelForProvider(id, p?.default_model);
+    if (model) setStoredModelForProvider(id, model);
+    setModelDraft(model || p?.default_model || '');
     onProvidersChange(providers, id, model);
+  };
+
+  const saveActiveModel = () => {
+    const t = modelDraft.trim();
+    if (!t) {
+      setStatus('请输入模型 id（不能为空）');
+      return;
+    }
+    setStoredModelForProvider(active, t);
+    setModelDraft(t);
+    onProvidersChange(providers, active, t);
+    setStatus(`已保存模型：${t}（${providers.find((p) => p.id === active)?.name || active}）`);
+  };
+
+  const useCatalogDefault = () => {
+    const d = catalogDefault(active);
+    if (!d) {
+      setStatus('该 provider 无推荐默认');
+      return;
+    }
+    setModelDraft(d);
+    setStoredModelForProvider(active, d);
+    onProvidersChange(providers, active, d);
+    setStatus(`已填入厂商推荐：${d}（可再改）`);
   };
 
   const resetWorld = async () => {
@@ -203,8 +288,17 @@ export function SettingsPage({
     }
   };
 
+  const title =
+    section === 'im' ? 'IM 对接' : section === 'more' ? '更多设置' : '模型设定';
+  const sub =
+    section === 'im'
+      ? '飞书 / Slack / Telegram / 转发 · 授权后只读写材料'
+      : section === 'more'
+        ? '战场三问 · 日历连接 · 隐私 · 出域审计'
+        : 'BYOK · 手输模型 · 本地钥匙串'
+
   return (
-    <div className="page settings">
+    <div className="page settings" data-settings-section={section}>
       <ConfirmDialog
         open={!!confirm}
         title={confirm?.title ?? ''}
@@ -216,443 +310,388 @@ export function SettingsPage({
       />
       <header className="page-header">
         <div>
-          <h1>设置</h1>
-          <p className="sub">BYOK · 本地钥匙串 · 最小必要出域</p>
+          <h1>{title}</h1>
+          <p className="sub">{sub}</p>
         </div>
       </header>
-      <MageBubble mood="idle">
-        Key 在你系统钥匙串里。没 Key 也能离线拆局；有 Key 我更聪明一点。
-      </MageBubble>
 
-      <section className="panel">
-        <h2>当前模型</h2>
-        <select value={active} onChange={(e) => setActiveProvider(e.target.value)}>
-          {providers.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} {p.has_key ? '✓' : '（未配 Key）'}
-            </option>
-          ))}
-        </select>
-      </section>
+      {section === 'models' && (
+        <>
+          <MageBubble mood="idle">
+            Key 在本地钥匙串。模型 id 由你手输保存（按厂商分别记住）。下方「厂商推荐」可一键填入参考值，随时可改。
+          </MageBubble>
 
-      <section className="panel">
-        <h2>API Key（BYOK）</h2>
-        <p className="muted small" style={{ marginBottom: 8 }}>
-          数据本地处理。调用 LLM 时仅发送分析必需内容。
-          MiniMax 国内 Key 请选「MiniMax 国内」（api.minimaxi.com + MiniMax-M3），
-          国际站 Key 才选「MiniMax 国际」——混用会 401。
-        </p>
-        {providers.map((p) => (
-          <div key={p.id} className="provider-row">
-            <div className="provider-info">
-              <strong style={{ fontWeight: 800 }}>{p.name}</strong>
-              <div className="muted small">{p.base_url}</div>
-              <div className="muted small">默认模型：{p.default_model}</div>
-            </div>
-            <input
-              type="password"
-              placeholder={p.has_key ? '已保存（输入新值覆盖）' : '粘贴 API Key'}
-              value={keys[p.id] ?? ''}
-              onChange={(e) => setKeys({ ...keys, [p.id]: e.target.value })}
-            />
-            <div className="provider-actions">
-              <Btn size="sm" variant="primary" onClick={() => save(p.id)} disabled={!keys[p.id]}>
-                保存
-              </Btn>
-              <Btn
-                size="sm"
-                onClick={() => test(p.id)}
-                disabled={testing === p.id || !p.has_key}
+          <section className="panel models-hero" data-testid="settings-models-panel">
+            <div className="models-hero-row">
+              <div>
+                <h2 style={{ margin: 0 }}>当前使用</h2>
+                <p className="muted small" style={{ margin: '6px 0 0', fontWeight: 600 }}>
+                  {providers.find((p) => p.id === active)?.name || active}
+                  {' · '}
+                  <code className="model-id-chip" data-testid="active-model-chip">
+                    {resolvedModel(active) || modelDraft.trim() || '—'}
+                  </code>
+                </p>
+              </div>
+              <span
+                className={`im-status-badge ${providers.find((p) => p.id === active)?.has_key ? 'on' : 'off'}`}
+                data-testid="models-key-badge"
               >
-                {testing === p.id ? '测试中…' : '测试'}
+                {providers.find((p) => p.id === active)?.has_key ? '● Key 已配' : '○ 未配 Key · 离线'}
+              </span>
+            </div>
+            <div className="field" style={{ marginTop: 12 }}>
+              <Select
+                label="切换 provider"
+                value={active}
+                onChange={(e) => setActiveProvider(e.target.value)}
+              >
+                {providers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} {p.has_key ? '✓' : '（未配 Key）'} · 推荐 {p.default_model}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="field" style={{ marginTop: 12 }} data-testid="model-id-field">
+              <label htmlFor="user-model-id">模型 id（手输）</label>
+              <input
+                id="user-model-id"
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={
+                  catalogDefault(active)
+                    ? `例如 ${catalogDefault(active)}`
+                    : '填写该厂商 API 文档中的 model 名'
+                }
+                value={modelDraft}
+                onChange={(e) => setModelDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    saveActiveModel();
+                  }
+                }}
+                data-testid="model-id-input"
+              />
+              <div className="row-actions" style={{ marginTop: 8 }}>
+                <Btn size="sm" variant="primary" onClick={saveActiveModel} data-testid="save-model-btn">
+                  保存模型
+                </Btn>
+                <Btn size="sm" variant="ghost" onClick={useCatalogDefault} data-testid="use-catalog-default-btn">
+                  填入厂商推荐
+                </Btn>
+              </div>
+              <p className="muted small" style={{ margin: '8px 0 0', fontWeight: 600 }}>
+                调用 LLM 时使用你保存的 id；后端只做旧名归一（如 deepseek-chat → v4-pro），不会锁死可选列表。
+              </p>
+            </div>
+            {(() => {
+              const activeProv = providers.find((p) => p.id === active);
+              const hint = activeProv?.model_hint?.trim();
+              if (!hint) return null;
+              return (
+                <p
+                  className="models-hint"
+                  data-testid={active === 'deepseek' ? 'deepseek-v4-hint' : 'model-hint'}
+                >
+                  厂商提示：{hint}
+                </p>
+              );
+            })()}
+          </section>
+
+          <section className="panel">
+            <h2>API Key（BYOK）</h2>
+            <p className="muted small" style={{ marginBottom: 8 }}>
+              数据本地处理。调用 LLM 时仅发送分析必需内容。保存后可「测试」验证连通。
+            </p>
+            {providers.map((p) => (
+              <div
+                key={p.id}
+                className={`provider-row ${p.id === active ? 'provider-row-active' : ''}`}
+              >
+                <div className="provider-info">
+                  <strong style={{ fontWeight: 800 }}>
+                    {p.name}
+                    {p.has_key ? (
+                      <span className="pill" style={{ marginLeft: 8 }}>
+                        已存 Key
+                      </span>
+                    ) : (
+                      <span className="pill" style={{ marginLeft: 8, opacity: 0.7 }}>
+                        未配
+                      </span>
+                    )}
+                  </strong>
+                  <div className="muted small">{p.base_url}</div>
+                  <div className="muted small">
+                    厂商推荐：<code>{p.default_model}</code>
+                    {getStoredModelForProvider(p.id) ? (
+                      <>
+                        {' · 你已设：'}
+                        <code>{getStoredModelForProvider(p.id)}</code>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+                <input
+                  type="password"
+                  placeholder={p.has_key ? '已保存（输入新值覆盖）' : '粘贴 API Key'}
+                  value={keys[p.id] ?? ''}
+                  onChange={(e) => setKeys({ ...keys, [p.id]: e.target.value })}
+                />
+                <div className="provider-actions">
+                  <Btn size="sm" variant="primary" onClick={() => save(p.id)} disabled={!keys[p.id]}>
+                    保存
+                  </Btn>
+                  <Btn
+                    size="sm"
+                    onClick={() => test(p.id)}
+                    disabled={testing === p.id || !p.has_key}
+                  >
+                    {testing === p.id ? '测试中…' : '测试连通'}
+                  </Btn>
+                  {p.has_key && (
+                    <Btn
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        setConfirm({
+                          title: `删除「${p.name}」的 API Key？`,
+                          body: '删除后该模型不可用，需重新保存 Key。',
+                          confirmLabel: '确认删除',
+                          onConfirm: () => remove(p.id),
+                        })
+                      }
+                    >
+                      删除
+                    </Btn>
+                  )}
+                </div>
+              </div>
+            ))}
+            {status && (
+              <div className="status" data-testid="models-status">
+                {status}
+              </div>
+            )}
+          </section>
+
+          {navigate && (
+            <div className="settings-cross-links" data-testid="models-cross-links">
+              <button type="button" className="chip" onClick={() => navigate({ name: 'settingsIm' })}>
+                IM 对接 →
+              </button>
+              <button type="button" className="chip" onClick={() => navigate({ name: 'settingsMore' })}>
+                更多设置 →
+              </button>
+              <button type="button" className="chip" onClick={() => navigate({ name: 'today' })}>
+                ← 回今天
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {section === 'im' && (
+        <>
+          <MageBubble mood="guide">
+            把飞书/Telegram 聊天只读写进事情材料。默认关闭，按步骤配置即可。
+          </MageBubble>
+          <ImConnectorPanel onStatus={(msg) => setStatus(msg)} />
+          {status && <div className="status">{status}</div>}
+          {navigate && (
+            <p className="muted small" style={{ fontWeight: 600, marginTop: 12 }}>
+              需要 API Key？→{' '}
+              <button type="button" className="linkish" onClick={() => navigate({ name: 'settingsModels' })}>
+                模型设定
+              </button>
+            </p>
+          )}
+        </>
+      )}
+
+      {section === 'more' && (
+        <>
+          <MageBubble mood="idle">战场三问、日历连接、隐私与出域——不常改的放这里。</MageBubble>
+
+          <CalendarConnectPanel onStatus={(msg) => setStatus(msg)} />
+
+          <section className="panel" data-testid="settings-more-panel">
+            <h2>生存环境三问</h2>
+            {world && (
+              <p className="muted" style={{ fontWeight: 600 }}>
+                {world.completed
+                  ? `已设置：${world.who || '—'} · ${world.where || '—'} · ${(world.with || []).join('、') || '—'}`
+                  : world.skipped
+                    ? '已跳过'
+                    : '尚未完成'}
+              </p>
+            )}
+            <Btn
+              onClick={() =>
+                setConfirm({
+                  title: '重设生存环境三问？',
+                  body: '将清空当前战场设置，下次进入重新走欢迎引导。',
+                  confirmLabel: '确认重设',
+                  onConfirm: resetWorld,
+                })
+              }
+            >
+              重设三问
+            </Btn>
+          </section>
+
+          <section className="panel">
+            <h2>隐私与出域</h2>
+            <p className="muted" style={{ fontWeight: 600, lineHeight: 1.55 }}>
+              材料默认本地。调用 LLM 时仅发送分析必需内容。Key 存系统钥匙串。分享默认强脱敏。
+            </p>
+          </section>
+
+          <section className="panel" data-testid="settings-data-export">
+            <h2>数据备份</h2>
+            <p className="muted small" style={{ fontWeight: 600, lineHeight: 1.5 }}>
+              导出本地 world / cases / 人物项目 / 主意 / 分享等 JSON。不含 API Key 与 IM
+              token（钥匙串）。
+            </p>
+            <Btn
+              size="sm"
+              variant="primary"
+              disabled={exportBusy}
+              onClick={doExportBackup}
+              data-testid="export-backup-btn"
+            >
+              {exportBusy ? '导出中…' : '导出备份 JSON'}
+            </Btn>
+          </section>
+
+          <section className="panel" data-testid="settings-desktop-shell">
+            <h2>桌面常驻</h2>
+            <p className="muted small" style={{ fontWeight: 600, lineHeight: 1.5 }} data-testid="tray-note">
+              {shell?.trayNote || shell?.tray_note || '菜单栏托盘：显示窗口 / 退出（App 启动时注册）'}
+            </p>
+            <p className="muted small" style={{ fontWeight: 600, lineHeight: 1.5 }} data-testid="autostart-note">
+              {shell?.autostartNote ||
+                shell?.autostart_note ||
+                '开机自启：探测中或需桌面壳权限'}
+            </p>
+            <div className="row-actions" style={{ marginTop: 8 }}>
+              <Btn size="sm" variant="ghost" onClick={refreshShell}>
+                刷新状态
               </Btn>
-              {p.has_key && (
+              {(shell?.autostartSupported ?? shell?.autostart_supported) && (
+                <Btn
+                  size="sm"
+                  variant="primary"
+                  disabled={autoBusy}
+                  data-testid="autostart-toggle"
+                  onClick={() =>
+                    toggleAutostart(!(shell?.autostartEnabled ?? shell?.autostart_enabled))
+                  }
+                >
+                  {autoBusy
+                    ? '…'
+                    : shell?.autostartEnabled || shell?.autostart_enabled
+                      ? '关闭开机自启'
+                      : '开启开机自启'}
+                </Btn>
+              )}
+            </div>
+          </section>
+
+          <section className="panel" data-testid="egress-audit-panel">
+            <div className="page-header" style={{ marginBottom: 8 }}>
+              <div>
+                <h2 style={{ margin: 0 }}>出域审计</h2>
+                <p className="muted small" style={{ margin: '4px 0 0' }}>
+                  查看某次调用发给 LLM 的摘要（截断、无 Key）。离线拆局不产生记录。
+                </p>
+              </div>
+              <div className="row-actions" style={{ marginTop: 0 }}>
+                <Btn
+                  size="sm"
+                  onClick={async () => {
+                    setAuditOpen(true);
+                    await refreshAudits();
+                  }}
+                >
+                  刷新列表
+                </Btn>
                 <Btn
                   size="sm"
                   variant="ghost"
                   onClick={() =>
                     setConfirm({
-                      title: `删除「${p.name}」的 API Key？`,
-                      body: '删除后该模型不可用，需重新保存 Key。',
-                      confirmLabel: '确认删除',
-                      onConfirm: () => remove(p.id),
+                      title: '清空全部出域记录？',
+                      body: '不可恢复。',
+                      confirmLabel: '清空',
+                      onConfirm: clearAudits,
                     })
                   }
                 >
-                  删除
+                  清空
                 </Btn>
-              )}
-            </div>
-          </div>
-        ))}
-        {status && <div className="status">{status}</div>}
-      </section>
-
-      <section className="panel" data-testid="im-connector-panel">
-        <h2>IM 机器人 / 连接器</h2>
-        <p className="muted small" style={{ marginBottom: 8, fontWeight: 600, lineHeight: 1.55 }}>
-          默认关闭。需你显式授权后，才把机器人收到的聊天写入材料（只读入库，不替你往群里发话）。
-          已支持：<b>飞书企业自建应用</b>（事件 <code>im.message.receive_v1</code>）、Telegram、转发纯文本。
-          Slack 仍后置。参考 <code>IM_CONNECTOR_RESEARCH.md</code>。
-        </p>
-        {im && (
-          <p className="muted" style={{ fontWeight: 700, marginBottom: 8 }}>
-            {im.enabled ? '● 已授权启用' : '○ 未启用'}
-            {' · '}
-            适配器：{im.adapter || '—'}
-            {im.hasFeishuCreds || im.has_feishu_creds
-              ? ' · 飞书凭证已存'
-              : im.hasToken || im.has_token
-                ? ' · Token 已存'
-                : ' · 未存凭证'}
-            <br />
-            <span className="small">{im.authHint || im.auth_hint}</span>
-            {(im.lastIngestNote || im.last_ingest_note) && (
-              <>
-                <br />
-                <span className="small">最近：{im.lastIngestNote || im.last_ingest_note}</span>
-              </>
-            )}
-          </p>
-        )}
-        <div className="row-actions">
-          <Btn
-            size="sm"
-            variant={im?.enabled ? 'ghost' : 'primary'}
-            onClick={async () => {
-              try {
-                await imSetEnabled(!im?.enabled);
-                await refreshIm();
-                setStatus(im?.enabled ? 'IM 已关闭' : 'IM 已授权启用');
-              } catch (e) {
-                setStatus(String(e));
-              }
-            }}
-          >
-            {im?.enabled ? '关闭授权' : '授权启用 IM'}
-          </Btn>
-        </div>
-
-        <div className="chip-grid" style={{ marginTop: 12 }} data-testid="im-adapter-picker">
-          {(
-            [
-              ['feishu', '飞书'],
-              ['telegram', 'Telegram'],
-              ['forward', '仅转发文本'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={imAdapter === id ? 'chip active' : 'chip'}
-              onClick={async () => {
-                setImAdapterLocal(id);
-                try {
-                  await imSetAdapter(id);
-                  await refreshIm();
-                } catch (e) {
-                  setStatus(String(e));
-                }
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {imAdapter === 'feishu' && (
-          <div data-testid="feishu-connector" style={{ marginTop: 12 }}>
-            <h3 style={{ fontSize: 14, fontWeight: 800, margin: '0 0 8px' }}>飞书 · 企业自建应用</h3>
-            <p className="muted small" style={{ fontWeight: 600, lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
-              {im?.feishuSetupHint ||
-                im?.feishu_setup_hint ||
-                '请配置企业自建应用 App ID / Secret（不是自定义机器人 webhook）。'}
-            </p>
-            <p className="muted small" style={{ fontWeight: 700, color: 'var(--coral, #c44)' }}>
-              注意：群里的「自定义机器人」只能 webhook 往外推消息，不能读取群聊，请勿当作收消息方案。
-            </p>
-            <label className="field">
-              App ID
-              <input
-                value={feishuAppId}
-                onChange={(e) => setFeishuAppId(e.target.value)}
-                placeholder="cli_…"
-                autoComplete="off"
-              />
-            </label>
-            <label className="field">
-              App Secret（存系统钥匙串）
-              <input
-                type="password"
-                value={feishuSecret}
-                onChange={(e) => setFeishuSecret(e.target.value)}
-                placeholder="应用凭证 Secret"
-                autoComplete="off"
-              />
-            </label>
-            <div className="row-actions">
-              <Btn
-                size="sm"
-                variant="primary"
-                disabled={!feishuAppId.trim() || !feishuSecret.trim()}
-                onClick={async () => {
-                  try {
-                    await imSaveFeishuCreds(feishuAppId.trim(), feishuSecret.trim());
-                    setFeishuSecret('');
-                    await refreshIm();
-                    setStatus('飞书 App ID/Secret 已保存');
-                  } catch (e) {
-                    setStatus(String(e));
-                  }
-                }}
-              >
-                保存飞书凭证
-              </Btn>
-              <Btn
-                size="sm"
-                variant="ghost"
-                onClick={async () => {
-                  try {
-                    await imClearToken('feishu');
-                    await refreshIm();
-                    setStatus('飞书凭证已清除');
-                  } catch (e) {
-                    setStatus(String(e));
-                  }
-                }}
-              >
-                清除飞书凭证
-              </Btn>
-              <Btn
-                size="sm"
-                onClick={async () => {
-                  try {
-                    const note = await imProbeFeishu();
-                    await refreshIm();
-                    setStatus(note);
-                  } catch (e) {
-                    await refreshIm();
-                    setStatus(String(e));
-                  }
-                }}
-              >
-                探测连通（tenant_access_token）
-              </Btn>
-            </div>
-          </div>
-        )}
-
-        {imAdapter === 'telegram' && (
-          <>
-            <label className="field" style={{ marginTop: 12 }}>
-              Telegram Bot Token（BotFather，存系统钥匙串）
-              <input
-                type="password"
-                placeholder="123456:ABC…"
-                value={imToken}
-                onChange={(e) => setImToken(e.target.value)}
-              />
-            </label>
-            <div className="row-actions">
-              <Btn
-                size="sm"
-                variant="primary"
-                disabled={!imToken.trim()}
-                onClick={async () => {
-                  try {
-                    await imSaveToken('telegram', imToken.trim());
-                    setImToken('');
-                    await refreshIm();
-                    setStatus('Telegram token 已保存');
-                  } catch (e) {
-                    setStatus(String(e));
-                  }
-                }}
-              >
-                保存 Token
-              </Btn>
-              <Btn
-                size="sm"
-                variant="ghost"
-                onClick={async () => {
-                  try {
-                    await imClearToken('telegram');
-                    await refreshIm();
-                    setStatus('Token 已清除');
-                  } catch (e) {
-                    setStatus(String(e));
-                  }
-                }}
-              >
-                清除 Token
-              </Btn>
-            </div>
-          </>
-        )}
-
-        <label className="field" style={{ marginTop: 12 }}>
-          可选：写入已有 caseId（空=新建救急）
-          <input
-            value={imCaseId}
-            onChange={(e) => setImCaseId(e.target.value)}
-            placeholder="case-…"
-          />
-        </label>
-        <label className="field">
-          {imAdapter === 'feishu'
-            ? '飞书接收消息事件 JSON（im.message.receive_v1 fixture）'
-            : imAdapter === 'telegram'
-              ? 'Telegram getUpdates JSON 或转发纯文本'
-              : '转发聊天纯文本'}
-          <textarea
-            rows={5}
-            value={imFixture}
-            onChange={(e) => setImFixture(e.target.value)}
-            placeholder={
-              imAdapter === 'feishu'
-                ? '{"schema":"2.0","header":{"event_type":"im.message.receive_v1"},"event":{...}}'
-                : '粘贴群聊转发，或平台 JSON'
-            }
-          />
-        </label>
-        <div className="row-actions">
-          <Btn
-            size="sm"
-            onClick={async () => {
-              try {
-                const t = imFixture.trim();
-                if (!t) return;
-                const cid = imCaseId.trim() || null;
-                if (imAdapter === 'feishu' || (t.includes('im.message.receive_v1') && t.startsWith('{'))) {
-                  await imIngestFeishuJson(t, cid);
-                } else if (t.startsWith('{') && t.includes('result')) {
-                  await imIngestTelegramJson(t, cid);
-                } else if (t.startsWith('{')) {
-                  await imIngestFeishuJson(t, cid);
-                } else {
-                  await imIngestForward(t, cid);
-                }
-                setImFixture('');
-                await refreshIm();
-                setStatus('已入库为材料（需已授权启用）');
-              } catch (e) {
-                setStatus(String(e));
-              }
-            }}
-          >
-            授权后入库
-          </Btn>
-        </div>
-      </section>
-
-      <section className="panel">
-        <h2>生存环境三问</h2>
-        {world && (
-          <p className="muted" style={{ fontWeight: 600 }}>
-            {world.completed
-              ? `已设置：${world.who || '—'} · ${world.where || '—'} · ${(world.with || []).join('、') || '—'}`
-              : world.skipped
-                ? '已跳过'
-                : '尚未完成'}
-          </p>
-        )}
-        <Btn
-          onClick={() =>
-            setConfirm({
-              title: '重设生存环境三问？',
-              body: '将清空当前战场设置，下次进入重新走欢迎引导。',
-              confirmLabel: '确认重设',
-              onConfirm: resetWorld,
-            })
-          }
-        >
-          重设三问
-        </Btn>
-      </section>
-
-      <section className="panel">
-        <h2>隐私与出域</h2>
-        <p className="muted" style={{ fontWeight: 600, lineHeight: 1.55 }}>
-          材料默认本地。调用 LLM 时仅发送分析必需内容。Key 存系统钥匙串。分享默认强脱敏。
-        </p>
-      </section>
-
-      <section className="panel" data-testid="egress-audit-panel">
-        <div className="page-header" style={{ marginBottom: 8 }}>
-          <div>
-            <h2 style={{ margin: 0 }}>出域审计</h2>
-            <p className="muted small" style={{ margin: '4px 0 0' }}>
-              查看某次调用发给 LLM 的摘要（截断、无 Key）。离线拆局不产生记录。
-            </p>
-          </div>
-          <div className="row-actions" style={{ marginTop: 0 }}>
-            <Btn
-              size="sm"
-              onClick={async () => {
-                setAuditOpen(true);
-                await refreshAudits();
-              }}
-            >
-              刷新列表
-            </Btn>
-            <Btn
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                setConfirm({
-                  title: '清空全部出域记录？',
-                  body: '不可恢复。',
-                  confirmLabel: '清空',
-                  onConfirm: clearAudits,
-                })
-              }
-            >
-              清空
-            </Btn>
-          </div>
-        </div>
-        {auditErr && <div className="error">{auditErr}</div>}
-        {!auditOpen && audits.length === 0 && (
-          <p className="muted" style={{ fontWeight: 600 }}>
-            点「刷新列表」加载。有 Key 并成功拆局/给方案后会出现条目。
-          </p>
-        )}
-        {audits.length === 0 && auditOpen && !auditErr && (
-          <p className="muted" style={{ fontWeight: 600 }}>
-            暂无出域记录（离线路径不写）。
-          </p>
-        )}
-        <ul className="master-list" style={{ marginTop: 8 }}>
-          {audits.map((a) => (
-            <li key={a.id}>
-              <div className="side-card" style={{ marginBottom: 8 }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                  <span className="pill">{PURPOSE_LABEL[a.purpose] || a.purpose}</span>
-                  <span className="muted small">{a.at}</span>
-                  <span className="muted small">
-                    {a.provider} · {a.model}
-                  </span>
-                  {a.caseId && <span className="muted small">case:{a.caseId.slice(0, 12)}…</span>}
-                  <span className="muted small">约 {a.charCount} 字</span>
-                </div>
-                <pre
-                  className="pre"
-                  style={{
-                    margin: '8px 0 0',
-                    fontSize: 12,
-                    fontWeight: 600,
-                    maxHeight: 120,
-                    overflow: 'auto',
-                    whiteSpace: 'pre-wrap',
-                  }}
-                >
-                  {a.summary}
-                </pre>
               </div>
-            </li>
-          ))}
-        </ul>
-      </section>
+            </div>
+            {auditErr && <div className="error">{auditErr}</div>}
+            {!auditOpen && audits.length === 0 && (
+              <p className="muted" style={{ fontWeight: 600 }}>
+                点「刷新列表」加载。有 Key 并成功拆局/给方案后会出现条目。
+              </p>
+            )}
+            {audits.length === 0 && auditOpen && !auditErr && (
+              <p className="muted" style={{ fontWeight: 600 }}>
+                暂无出域记录（离线路径不写）。
+              </p>
+            )}
+            <ul className="master-list" style={{ marginTop: 8 }}>
+              {audits.map((a) => (
+                <li key={a.id}>
+                  <div className="side-card" style={{ marginBottom: 8 }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                      <span className="pill">{PURPOSE_LABEL[a.purpose] || a.purpose}</span>
+                      <span className="muted small">{a.at}</span>
+                      <span className="muted small">
+                        {a.provider} · {a.model}
+                      </span>
+                      {a.caseId && (
+                        <span className="muted small">case:{a.caseId.slice(0, 12)}…</span>
+                      )}
+                      <span className="muted small">约 {a.charCount} 字</span>
+                    </div>
+                    <pre
+                      className="pre"
+                      style={{
+                        margin: '8px 0 0',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        maxHeight: 120,
+                        overflow: 'auto',
+                        whiteSpace: 'pre-wrap',
+                      }}
+                    >
+                      {a.summary}
+                    </pre>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+          {status && <div className="status">{status}</div>}
+        </>
+      )}
     </div>
   );
+}
+
+/** 路由名 → 设置分区（旧 settings 落到模型设定） */
+export function settingsSectionFromRoute(
+  name: string,
+): SettingsSection {
+  if (name === 'settingsIm') return 'im';
+  if (name === 'settingsMore') return 'more';
+  return 'models';
 }

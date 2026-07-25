@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   buildShareCard,
+  buildShareH5Link,
   exportShareH5Payload,
   updateShareText,
   type ShareSnapshot,
@@ -107,14 +108,13 @@ export function ShareModal({
   const copyLink = async () => {
     if (!card) return;
     try {
-      const payload = await exportShareH5Payload(card.id);
-      // 相对仓库 share-h5；部署后可换成真实域名
-      const url = `${window.location.origin.replace(/:\d+$/, '')}/share-h5/?s=${payload}`;
-      // 本地更实用：纯 payload 说明
-      const link = `share-h5/index.html?s=${payload}`;
+      // 短 id + 自包含载荷（两档字段在 H5 内可读）
+      const link = await buildShareH5Link(card.id).catch(async () => {
+        const payload = await exportShareH5Payload(card.id);
+        return `share-h5/index.html?id=${card.id}&s=${payload}`;
+      });
       await navigator.clipboard.writeText(link);
-      flash('链接已复制');
-      void url;
+      flash('H5 链接已复制（含 id + 载荷）');
     } catch (e) {
       setErr(String(e));
     }

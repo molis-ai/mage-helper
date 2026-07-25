@@ -3,7 +3,7 @@ import {
   abandonCase,
   addCaseMaterial,
   analyzeCase,
-  caseFollowup,
+  caseFollowupStream,
   deleteCase,
   editCaseSpeech,
   generateAdvice,
@@ -25,9 +25,12 @@ import {
   reviseCaseWithReply,
   rewriteSpeech,
   setCaseGoal,
+  setCaseIdeaRef,
+  listIdeas,
   updateCaseFacts,
   type Person,
   type Project,
+  type Idea,
 } from '../lib/ipc';
 import type { Case, EntityEnrichment, Fact, Route } from '../lib/types';
 import { busyStageLabel, type WorkbenchStage } from '../lib/busyStage';
@@ -35,7 +38,10 @@ import { MageAvatar, MageBubble } from '../components/MageAvatar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ShareModal } from '../components/ShareModal';
 import { ResolveModal } from '../components/ResolveModal';
-import { Btn, StatusLabel, Toast } from '../components/ui';
+import { Btn, Select, StatusLabel, Toast } from '../components/ui';
+import { CaseAdviceExtras } from './case/CaseAdviceExtras';
+import { CaseMaterialsSide } from './case/CaseMaterialsSide';
+import { speakerParsedTag, type SpeakerRole } from '../lib/speakerLabel';
 
 const REWRITE_STYLES = ['更短', '更硬', '更软', '更口语'];
 type DockMode = 'reply' | 'fact' | 'ask';
@@ -86,8 +92,11 @@ export function CaseWorkbench({
   const [askA, setAskA] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [extraMat, setExtraMat] = useState('');
+  const [matSpeaker, setMatSpeaker] = useState<SpeakerRole | ''>('');
   const [persons, setPersons] = useState<Person[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [ideas, setIdeas] = useState<Idea[]>([]);
+  const [ideaPick, setIdeaPick] = useState('');
   const [newProjectName, setNewProjectName] = useState('');
   const [userNotesDraft, setUserNotesDraft] = useState('');
   const [enrich, setEnrich] = useState<EntityEnrichment | null>(null);
@@ -111,6 +120,11 @@ export function CaseWorkbench({
       setProjects(await listProjects());
     } catch (e) {
       setErr(`项目列表加载失败：${String(e)}`);
+    }
+    try {
+      setIdeas(await listIdeas());
+    } catch {
+      /* ideas optional for idea-ref picker */
     }
   };
 
@@ -344,13 +358,20 @@ export function CaseWorkbench({
 
   const ask = async () => {
     if (!askQ.trim()) return;
+    const q = askQ.trim();
     setBusy(true);
+    setErr(null);
+    setAskA(''); // 流式累加起点
     try {
-      const a = await caseFollowup(id, askQ.trim(), provider, model);
-      setAskA(a);
-      flash('马哥回了');
+      await caseFollowupStream(id, q, provider, model, (chunk) => {
+        setAskA((prev) => (prev || '') + chunk);
+      });
+      flash('马哥回了（流式）');
     } catch (e) {
       setErr(String(e));
+      if (!askA) {
+        setAskA(null);
+      }
     } finally {
       setBusy(false);
     }
@@ -383,12 +404,26 @@ export function CaseWorkbench({
           id: `mat-${Date.now()}`,
           kind: 'chat',
           raw: extraMat.trim(),
-          parsed: 'unlabeled',
+          parsed: speakerParsedTag(matSpeaker || 'unlabeled'),
           localOnly: true,
         });
         setC(next);
         setExtraMat('');
+        setMatSpeaker('');
         flash('材料已加');
+      });
+    } catch {
+      /* err set */
+    }
+  };
+
+  const bindIdea = async (ideaId: string | null) => {
+    try {
+      await runStage('other', async () => {
+        const next = await setCaseIdeaRef(id, ideaId);
+        setC(next);
+        setIdeaPick(next.ideaId || '');
+        flash(ideaId ? '已挂方法参考' : '已清除方法参考');
       });
     } catch {
       /* err set */
@@ -885,54 +920,57 @@ export function CaseWorkbench({
               </>
             )}
 
-            {c.advice?.steps?.length > 0 && (
-              <div style={{ maxWidth: 620, marginBottom: 12 }}>
-                <div
-                  className="lbl"
-                  style={{
-                    fontSize: 10.5,
-                    fontWeight: 800,
-                    color: 'var(--muted)',
-                    letterSpacing: '0.06em',
-                    marginBottom: 4,
-                  }}
-                >
-                  现在先做什么
+            <CaseAdviceExtras
+              steps={c.advice?.steps}
+              branches={c.advice?.branches}
+              caution={c.advice?.caution}
+            />
+
+            <div className="panel" style={{ maxWidth: 620 }} data-testid="case-idea-ref">
+              <h2>方法参考 · 主意库</h2>
+              <p className="muted small" style={{ fontWeight: 600 }}>
+                {c.ideaId
+                  ? `已挂：${ideas.find((i) => i.id === c.ideaId)?.title || c.ideaId}（拆局注入方法参考，不是结论）`
+                  : '未挂主意。可从主意库挂一条方法参考，或创建时带 ideaId。'}
+              </p>
+              {!isClosed && (
+                <div className="row-actions" style={{ marginTop: 8, flexWrap: 'wrap' }} data-testid="case-idea-bind">
+                  <Select
+                    value={ideaPick || c.ideaId || ''}
+                    onChange={(e) => setIdeaPick(e.target.value)}
+                    disabled={busy}
+                    aria-label="选择主意"
+                  >
+                    <option value="">— 选一条主意 —</option>
+                    {ideas.map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.title}
+                      </option>
+                    ))}
+                  </Select>
+                  <Btn
+                    size="sm"
+                    variant="primary"
+                    disabled={busy || !(ideaPick || c.ideaId)}
+                    onClick={() => bindIdea(ideaPick || c.ideaId || null)}
+                  >
+                    {c.ideaId ? '改绑' : '挂上'}
+                  </Btn>
+                  {c.ideaId && (
+                    <Btn size="sm" variant="ghost" disabled={busy} onClick={() => bindIdea(null)}>
+                      清除
+                    </Btn>
+                  )}
                 </div>
-                <ol className="steps-list">
-                  {c.advice.steps.map((s, i) => (
-                    <li key={i}>{s}</li>
-                  ))}
-                </ol>
-              </div>
-            )}
+              )}
+            </div>
 
-            {c.advice?.branches?.length > 0 && (
-              <details className="panel" style={{ maxWidth: 620, boxShadow: 'none' }}>
-                <summary style={{ fontWeight: 800, cursor: 'pointer' }}>
-                  对方若继续压…
-                </summary>
-                <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
-                  {c.advice.branches.map((b, i) => (
-                    <li key={i} style={{ marginBottom: 6, fontWeight: 600 }}>
-                      {b}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-
-            {c.advice?.caution && (
-              <div className="caution">
-                <b>⚠ 这招别乱用</b>
-                {c.advice.caution}
-              </div>
-            )}
-
-            {askA && (
-              <div className="panel" style={{ maxWidth: 620 }}>
-                <h2>追问答复</h2>
-                <p style={{ whiteSpace: 'pre-wrap', fontWeight: 600 }}>{askA}</p>
+            {(askA !== null && askA !== undefined) && (
+              <div className="panel" style={{ maxWidth: 620 }} data-testid="followup-stream-answer">
+                <h2>追问答复{busy && dock === 'ask' ? ' · 流式中…' : ''}</h2>
+                <p style={{ whiteSpace: 'pre-wrap', fontWeight: 600 }}>
+                  {askA || (busy ? '…' : '')}
+                </p>
               </div>
             )}
 
@@ -965,40 +1003,16 @@ export function CaseWorkbench({
               </div>
             ))}
 
-            <div className="side-section" data-testid="materials-section">
-              <h3>材料 · {c.materials?.length || 0}</h3>
-              {(c.materials || []).length === 0 && (
-                <div className="side-card muted">尚无材料。可贴聊天片段、会议纪要要点。</div>
-              )}
-              {(c.materials || []).map((m) => (
-                <div key={m.id} className="side-card" data-testid="material-item">
-                  <span className="pill">{m.parsed || m.kind}</span>
-                  {m.localOnly !== false && (
-                    <span className="muted small" style={{ marginLeft: 6 }}>
-                      本地
-                    </span>
-                  )}
-                  <div className="material-snip" style={{ border: 'none', paddingTop: 4 }}>
-                    {m.raw.slice(0, 200)}
-                    {m.raw.length > 200 ? '…' : ''}
-                  </div>
-                </div>
-              ))}
-              {!isClosed && (
-                <div className="side-card">
-                  <textarea
-                    rows={2}
-                    placeholder="补贴材料（聊天/纪要）…"
-                    value={extraMat}
-                    onChange={(e) => setExtraMat(e.target.value)}
-                    disabled={busy}
-                  />
-                  <Btn size="sm" onClick={addMat} disabled={!extraMat.trim() || busy}>
-                    {busy ? '…' : '加入材料'}
-                  </Btn>
-                </div>
-              )}
-            </div>
+            <CaseMaterialsSide
+              materials={c.materials || []}
+              isClosed={isClosed}
+              busy={busy}
+              extraMat={extraMat}
+              setExtraMat={setExtraMat}
+              speaker={matSpeaker}
+              setSpeaker={setMatSpeaker}
+              onAdd={addMat}
+            />
 
             {(c.personCandidates || []).length > 0 && (
               <div className="side-section" data-testid="candidates-section">
@@ -1069,13 +1083,14 @@ export function CaseWorkbench({
                 );
               })}
               {persons.length > 0 && !isClosed && (
-                <select
+                <Select
+                  size="sm"
                   defaultValue=""
                   disabled={busy}
                   onChange={(e) => {
                     const pid = e.target.value;
                     if (!pid) return;
-                    e.target.value = '';
+                    e.currentTarget.value = '';
                     runAsset('已挂人物', () => linkPersonToCase(id, pid), false);
                   }}
                 >
@@ -1087,7 +1102,7 @@ export function CaseWorkbench({
                         {p.name}
                       </option>
                     ))}
-                </select>
+                </Select>
               )}
               {!isClosed && (
                 <div className="side-card">
@@ -1162,13 +1177,14 @@ export function CaseWorkbench({
                 );
               })}
               {projects.length > 0 && !isClosed && (
-                <select
+                <Select
+                  size="sm"
                   defaultValue=""
                   disabled={busy}
                   onChange={(e) => {
                     const pid = e.target.value;
                     if (!pid) return;
-                    e.target.value = '';
+                    e.currentTarget.value = '';
                     runAsset('已挂项目', () => linkProjectToCase(id, pid), false);
                   }}
                 >
@@ -1180,7 +1196,7 @@ export function CaseWorkbench({
                         {p.name}
                       </option>
                     ))}
-                </select>
+                </Select>
               )}
               {!isClosed && (
                 <div className="side-card">
@@ -1280,14 +1296,20 @@ export function CaseWorkbench({
               </div>
             )}
             {dock === 'ask' && (
-              <div className="reply-bar">
+              <div className="reply-bar" data-testid="followup-stream-dock">
                 <input
                   value={askQ}
                   onChange={(e) => setAskQ(e.target.value)}
-                  placeholder="基于这件事追问马哥…"
+                  placeholder="基于这件事流式追问马哥…"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && askQ.trim() && !busy) {
+                      e.preventDefault();
+                      void ask();
+                    }
+                  }}
                 />
                 <Btn disabled={busy || !askQ.trim()} onClick={ask}>
-                  问
+                  {busy ? '回答中…' : '问'}
                 </Btn>
               </div>
             )}

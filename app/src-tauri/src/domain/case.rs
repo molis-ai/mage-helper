@@ -98,6 +98,102 @@ pub fn material_from_capture(raw: &str, source: &str, id: &str) -> Material {
     }
 }
 
+/// 等待回应超过该小时数视为「过久」，今日台提示轻跟进
+pub const WAITING_STALE_HOURS: i64 = 24;
+
+/// 空主队列固定文案（与 FE 对齐，单测可断言）
+pub const TODAY_EMPTY_ACTION_COPY: &str = "今天没有要你立刻动的事";
+
+/// 解析 Case 时间戳（ISO / 宽松 RFC3339）；失败返回 None
+pub fn parse_case_time(iso: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    let t = iso.trim();
+    if t.is_empty() {
+        return None;
+    }
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(t) {
+        return Some(dt.with_timezone(&chrono::Utc));
+    }
+    // 无时区：按 UTC 试
+    if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(t, "%Y-%m-%dT%H:%M:%S%.f") {
+        return Some(naive.and_utc());
+    }
+    if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(t, "%Y-%m-%dT%H:%M:%S") {
+        return Some(naive.and_utc());
+    }
+    if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M:%S") {
+        return Some(naive.and_utc());
+    }
+    None
+}
+
+/// 自 updated_at 起已等待的整小时数（下限 0）
+pub fn waiting_age_hours(updated_at: &str, now: chrono::DateTime<chrono::Utc>) -> Option<i64> {
+    let t = parse_case_time(updated_at)?;
+    Some(now.signed_duration_since(t).num_hours().max(0))
+}
+
+pub fn is_waiting_stale(hours: Option<i64>) -> bool {
+    hours.map(|h| h >= WAITING_STALE_HOURS).unwrap_or(false)
+}
+
+/// 今日「等回应」行标签
+pub fn format_waiting_age_label(hours: Option<i64>) -> String {
+    match hours {
+        None => "等待中".into(),
+        Some(h) if h < 1 => "刚发出".into(),
+        Some(h) if h < WAITING_STALE_HOURS => format!("已等 {h} 小时"),
+        Some(h) if h < 48 => "等了较久 · 可跟进".into(),
+        Some(h) => format!("已等约 {} 天 · 建议贴回复", (h / 24).max(2)),
+    }
+}
+
+/// 聊天材料说话人标签：写入 material.parsed（FE 同源约定；单测 + 服务层入库）
+pub fn speaker_parsed_tag(role: &str) -> String {
+    match role.trim() {
+        "me" | "我" | "主要是我" => "speaker:me".into(),
+        "other" | "对方" | "主要是对方" => "speaker:other".into(),
+        "unlabeled" | "" => "speaker:unlabeled".into(),
+        s if s.starts_with("speaker:") => s.to_string(),
+        s => format!("speaker:{s}"),
+    }
+}
+
+pub fn speaker_label_zh(parsed: Option<&str>) -> &'static str {
+    match parsed.unwrap_or("") {
+        "speaker:me" | "me" => "主要是我",
+        "speaker:other" | "other" => "主要是对方",
+        "speaker:unlabeled" | "unlabeled" | "" => "未标注说话人",
+        _ => "材料",
+    }
+}
+
+/// 构造带说话人标注的聊天材料（救急/工作台/单测共用）
+pub fn material_from_chat_with_speaker(raw: &str, role: &str, id: &str) -> Material {
+    let mut m = Material {
+        id: id.to_string(),
+        kind: "chat".into(),
+        raw: raw.replace("\r\n", "\n").trim().to_string(),
+        parsed: Some(speaker_parsed_tag(role)),
+        local_only: true,
+    };
+    normalize_material_speaker(&mut m);
+    m
+}
+
+/// 规范化材料上的说话人标签（空/旧值 → speaker:*）
+pub fn normalize_material_speaker(mat: &mut Material) {
+    let tag = speaker_parsed_tag(mat.parsed.as_deref().unwrap_or("unlabeled"));
+    let _label = speaker_label_zh(Some(tag.as_str()));
+    debug_assert!(!_label.is_empty());
+    mat.parsed = Some(tag);
+}
+
+/// 服务/单测别名（与 material_from_chat_with_speaker 同源）
+#[allow(dead_code)]
+pub fn chat_material(raw: &str, role: &str, id: &str) -> Material {
+    material_from_chat_with_speaker(raw, role, id)
+}
+
 /// 工作台忙碌阶段文案（与前端 busyStage 对齐）
 #[allow(dead_code)]
 pub fn busy_stage_label(stage: &str) -> &'static str {
@@ -192,6 +288,9 @@ pub struct Case {
     /// 用户对手头这件事的主观判断/需求（可手写，可被 LLM 建议后采纳）
     #[serde(default)]
     pub user_notes: String,
+    /// 主意库方法参考（从「按我的情况改」挂上）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idea_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -472,6 +571,18 @@ pub struct TodayDashboard {
     /// 开放项目上的风险角标（名字 + 风险条数）
     #[serde(default)]
     pub project_risk_hints: Vec<String>,
+    /// 待确认人物角标数（与 pending_person_cases 同源）
+    #[serde(default)]
+    pub pending_person_count: usize,
+    /// 等待过久（≥ WAITING_STALE_HOURS）的 case id
+    #[serde(default)]
+    pub waiting_stale_ids: Vec<String>,
+    /// 与 waiting 同序的时长文案
+    #[serde(default)]
+    pub waiting_age_labels: Vec<String>,
+    /// 空主队列文案（不生成假待办）
+    #[serde(default)]
+    pub empty_action_copy: String,
 }
 
 pub fn new_draft(id: &str, input: &str, now: &str) -> Case {
@@ -498,6 +609,7 @@ pub fn new_draft(id: &str, input: &str, now: &str) -> Case {
         calendar_event_id: None,
         pipeline_note: String::new(),
         user_notes: String::new(),
+        idea_id: None,
     }
 }
 
@@ -620,6 +732,18 @@ pub fn build_today_dashboard(
         Some(ideas[day % ideas.len()].clone())
     };
 
+    let now = chrono::Utc::now();
+    let waiting_age_labels: Vec<String> = waiting
+        .iter()
+        .map(|c| format_waiting_age_label(waiting_age_hours(&c.updated_at, now)))
+        .collect();
+    let waiting_stale_ids: Vec<String> = waiting
+        .iter()
+        .filter(|c| is_waiting_stale(waiting_age_hours(&c.updated_at, now)))
+        .map(|c| c.id.clone())
+        .collect();
+    let pending_person_count = pending_person_cases.len();
+
     TodayDashboard {
         action_queue,
         waiting,
@@ -627,6 +751,10 @@ pub fn build_today_dashboard(
         idea_of_day,
         meeting_cases,
         project_risk_hints,
+        pending_person_count,
+        waiting_stale_ids,
+        waiting_age_labels,
+        empty_action_copy: TODAY_EMPTY_ACTION_COPY.into(),
     }
 }
 
@@ -753,6 +881,60 @@ mod tests {
         let q = list_today_cases(&[a, b, c], 3);
         assert_eq!(q.len(), 2);
         assert_eq!(q[0].id, "b");
+    }
+
+    #[test]
+    fn waiting_age_and_stale_and_empty_copy() {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-07-25T12:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let recent = "2026-07-25T10:00:00Z"; // 2h
+        let stale = "2026-07-23T12:00:00Z"; // 48h
+        assert_eq!(waiting_age_hours(recent, now), Some(2));
+        assert!(!is_waiting_stale(waiting_age_hours(recent, now)));
+        assert_eq!(waiting_age_hours(stale, now), Some(48));
+        assert!(is_waiting_stale(waiting_age_hours(stale, now)));
+        assert!(format_waiting_age_label(Some(2)).contains("2"));
+        assert!(format_waiting_age_label(Some(48)).contains("天") || format_waiting_age_label(Some(48)).contains("久"));
+
+        let mut w_old = new_draft("w1", "等很久", stale);
+        w_old.status = CaseStatus::Waiting;
+        let mut w_new = new_draft("w2", "刚发", recent);
+        w_new.status = CaseStatus::Waiting;
+        let mut cand = new_draft("p1", "有候选", "2026-07-25T11:00:00Z");
+        cand.status = CaseStatus::Resolved;
+        cand.person_candidates = vec![PersonCandidate {
+            name: "张三".into(),
+            role_hint: "同事".into(),
+            note: "".into(),
+        }];
+        let dash = build_today_dashboard(&[w_old, w_new, cand], &[], &[], 3);
+        assert!(dash.action_queue.is_empty(), "waiting must not fake action queue");
+        assert_eq!(dash.waiting.len(), 2);
+        assert_eq!(dash.waiting[0].id, "w1"); // older first
+        assert!(dash.waiting_stale_ids.contains(&"w1".into()));
+        assert!(!dash.waiting_stale_ids.contains(&"w2".into()));
+        assert_eq!(dash.pending_person_count, 1);
+        assert_eq!(dash.pending_person_cases.len(), 1);
+        assert_eq!(dash.empty_action_copy, TODAY_EMPTY_ACTION_COPY);
+        assert!(dash.empty_action_copy.contains("没有要你立刻动的事"));
+        assert_eq!(dash.waiting_age_labels.len(), dash.waiting.len());
+        assert!(!dash.waiting_age_labels[0].is_empty());
+    }
+
+    #[test]
+    fn speaker_tag_and_chat_material() {
+        assert_eq!(speaker_parsed_tag("me"), "speaker:me");
+        assert_eq!(speaker_parsed_tag("对方"), "speaker:other");
+        assert_eq!(speaker_parsed_tag(""), "speaker:unlabeled");
+        let m = chat_material("老板：周五交\n我：好", "other", "mat-1");
+        assert_eq!(m.kind, "chat");
+        assert_eq!(m.parsed.as_deref(), Some("speaker:other"));
+        assert_eq!(speaker_label_zh(m.parsed.as_deref()), "主要是对方");
+        let mut m2 = m.clone();
+        m2.parsed = Some("me".into());
+        normalize_material_speaker(&mut m2);
+        assert_eq!(m2.parsed.as_deref(), Some("speaker:me"));
     }
 
     #[test]

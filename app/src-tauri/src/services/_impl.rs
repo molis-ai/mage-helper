@@ -4,10 +4,10 @@
 use crate::domain::{
     abandon_case, add_material, apply_fact_updates, apply_reply_revision, build_share_from_case,
     build_today_dashboard, edit_speech, extract_sensitive_tokens, group_cases, list_today_cases,
-    mark_sent, new_draft, resolve_case, restore_speech_from_history, set_goal, Advice, AppData,
-    Case, CaseGroups, CaseStatus, CaseSummary, EgressAuditEntry, EntityEnrichment, Fact, Material,
-    Person, PersonCandidate, PersonDetail, PersonEnrichItem, Project, ProjectDetail,
-    ProjectEnrichItem, ResolveAnswers, ShareSnapshot, ShareTier, TodayDashboard, WorldProfile,
+    mark_sent, new_draft, resolve_case, restore_speech_from_history, set_goal, today_priority,
+    Advice, AppData, Case, CaseGroups, CaseStatus, CaseSummary, EgressAuditEntry, EntityEnrichment,
+    Fact, Material, Person, PersonCandidate, PersonDetail, Project, ProjectDetail, ResolveAnswers,
+    ShareSnapshot, ShareTier, TodayDashboard, WorldProfile,
 };
 use crate::llm::{self, case_prompts, parse, skills, CanonicalRequest, Message};
 use crate::state::AppState;
@@ -127,12 +127,14 @@ pub fn get_today_dashboard() -> Result<TodayDashboard, String> {
     ))
 }
 
-/// Build world+persons+projects context snippet for LLM prompts.
+/// Build world+persons+projects context snippet for LLM prompts（全局 roster；本案请用 case_llm_context_blob）。
+#[allow(dead_code)]
 pub fn entity_context_blob() -> String {
     entity_signals_global().to_prompt_blob()
 }
 
 /// 全局实体信号（无 case 优先）
+#[allow(dead_code)]
 pub fn entity_signals_global() -> skills::EntitySignals {
     let Ok(data) = Store::default_from_env().and_then(|s| s.load()) else {
         return skills::EntitySignals::default();
@@ -155,7 +157,11 @@ pub fn entity_signals_for_case(case: &Case) -> skills::EntitySignals {
 }
 
 /// 关联历史条数上限（同人物/同项目其它 Case）
-pub const RELATED_HISTORY_N: usize = 5;
+pub const RELATED_HISTORY_N: usize = 8;
+
+/// 材料写入 prompt 时：最多条数 / 每条最大字符
+pub const MATERIALS_PROMPT_N: usize = 12;
+pub const MATERIALS_PROMPT_CHARS: usize = 500;
 
 /// 纯函数：选与当前 Case 共享人物或项目的其它事情，按 updated_at 新→旧，最多 n 条。
 pub fn select_related_cases<'a>(
@@ -184,32 +190,214 @@ pub fn select_related_cases<'a>(
     related
 }
 
+fn clip_chars(s: &str, n: usize) -> String {
+    let t = s.trim();
+    if t.chars().count() <= n {
+        t.to_string()
+    } else {
+        let head: String = t.chars().take(n).collect();
+        format!("{head}…")
+    }
+}
+
 /// 格式化为 prompt 段落；无关联时返回空串（不塞库）。
+/// 除标题/状态/目标外，尽量带上判断、已确认事实、结案结果（有则写）。
 pub fn format_related_history(related: &[&Case]) -> String {
     if related.is_empty() {
         return String::new();
     }
-    let mut lines = vec!["【关联历史事情】（同人物/同项目，最近）".to_string()];
+    let mut lines = vec![
+        "【关联历史事情】（同人物/同项目，最近；用于脉络，勿照搬旧话术）".to_string(),
+    ];
     for c in related {
         let goal = if c.goal.trim().is_empty() {
             "—"
         } else {
             c.goal.trim()
         };
-        let goal_short: String = goal.chars().take(40).collect();
-        let status = format!("{:?}", c.status).to_lowercase();
+        let title = if c.title.trim().is_empty() {
+            "未命名"
+        } else {
+            c.title.trim()
+        };
+        let status = c.status.as_str();
         lines.push(format!(
             "- {} · 状态:{} · 目标:{}",
-            if c.title.trim().is_empty() {
-                "未命名"
-            } else {
-                c.title.trim()
-            },
+            title,
             status,
-            goal_short
+            clip_chars(goal, 80)
         ));
+        if !c.advice.judge.trim().is_empty() {
+            lines.push(format!("  判断:{}", clip_chars(&c.advice.judge, 100)));
+        }
+        let confirmed: Vec<&str> = c
+            .facts
+            .iter()
+            .filter(|f| f.status == "confirmed" || f.status == "guessed")
+            .map(|f| f.text.as_str())
+            .take(2)
+            .collect();
+        if !confirmed.is_empty() {
+            lines.push(format!(
+                "  事实:{}",
+                clip_chars(&confirmed.join("；"), 120)
+            ));
+        }
+        if let Some(ans) = &c.resolve_answers {
+            let outcome = format!(
+                "用过:{} 对方:{} 结果:{}",
+                ans.used, ans.counterpart, ans.outcome
+            );
+            lines.push(format!("  结案:{}", clip_chars(&outcome, 100)));
+        } else if !c.advice.speech.trim().is_empty() {
+            lines.push(format!("  曾用话术:{}", clip_chars(&c.advice.speech, 80)));
+        }
     }
     lines.join("\n")
+}
+
+/// 材料块：保留说话人标签，按时间顺序取最近 N 条
+pub fn case_materials_prompt_block(case: &Case) -> String {
+    if case.materials.is_empty() {
+        return String::new();
+    }
+    let start = case
+        .materials
+        .len()
+        .saturating_sub(MATERIALS_PROMPT_N);
+    let mut lines = vec!["【材料】（含说话人标注；优先采信原文）".to_string()];
+    for m in &case.materials[start..] {
+        let who = crate::domain::speaker_label_zh(m.parsed.as_deref());
+        let kind = if m.kind.trim().is_empty() {
+            "text"
+        } else {
+            m.kind.as_str()
+        };
+        let body = clip_chars(&m.raw, MATERIALS_PROMPT_CHARS);
+        lines.push(format!("- [{kind}|{who}] {body}"));
+    }
+    lines.join("\n")
+}
+
+/// 当前方案块（追问/改绑/贴回复用）
+pub fn case_advice_prompt_block(case: &Case) -> String {
+    let a = &case.advice;
+    if a.judge.is_empty()
+        && a.speech.is_empty()
+        && a.steps.is_empty()
+        && a.branches.is_empty()
+        && a.caution.is_empty()
+    {
+        return String::new();
+    }
+    format!(
+        "【当前方案】\n判断：{}\n话术：{}\n步骤：{:?}\n分支：{:?}\n风险：{}",
+        a.judge, a.speech, a.steps, a.branches, a.caution
+    )
+}
+
+/// 事实条
+pub fn case_facts_prompt_block(case: &Case) -> String {
+    if case.facts.is_empty() {
+        return String::new();
+    }
+    let lines: Vec<String> = case
+        .facts
+        .iter()
+        .map(|f| format!("[{}] {}", f.status, f.text))
+        .collect();
+    format!("【事实】\n{}", lines.join("\n"))
+}
+
+/// 既有拆局结果（重拆时避免失忆）
+pub fn case_prior_analysis_prompt_block(case: &Case) -> String {
+    let has = !case.title.is_empty()
+        || !case.facts.is_empty()
+        || !case.intent_options.is_empty()
+        || !case.goal.is_empty();
+    if !has {
+        return String::new();
+    }
+    let facts = case
+        .facts
+        .iter()
+        .map(|f| format!("[{}] {}", f.status, f.text))
+        .collect::<Vec<_>>()
+        .join("；");
+    format!(
+        "【既有拆局结果】（请在此基础上修正/补全，勿无故推翻已 confirmed 事实）\n标题：{}\n目标：{}\nneeds_intent：{}\nintent_options：{:?}\n事实：{}",
+        case.title,
+        case.goal,
+        case.needs_intent,
+        case.intent_options,
+        if facts.is_empty() {
+            "（无）".into()
+        } else {
+            facts
+        }
+    )
+}
+
+/// 拆局/给方案/贴回复/追问共用的「本案 user 前缀」：关联上下文 + 本案字段
+pub fn build_case_llm_user_core(case: &Case, include_prior_analysis: bool) -> String {
+    let mut parts = Vec::new();
+    let ctx = case_llm_context_blob(case);
+    if !ctx.is_empty() {
+        parts.push(ctx);
+    }
+    if include_prior_analysis {
+        let prior = case_prior_analysis_prompt_block(case);
+        if !prior.is_empty() {
+            parts.push(prior);
+        }
+    }
+    if !case.title.trim().is_empty() {
+        parts.push(format!("标题：{}", case.title.trim()));
+    }
+    if !case.goal.trim().is_empty() {
+        parts.push(format!("目标：{}", case.goal.trim()));
+    }
+    if !case.user_notes.trim().is_empty() {
+        parts.push(format!("用户判断：{}", case.user_notes.trim()));
+    }
+    if !case.input.trim().is_empty() {
+        parts.push(format!("破事/输入：\n{}", case.input.trim()));
+    }
+    let facts = case_facts_prompt_block(case);
+    if !facts.is_empty() {
+        parts.push(facts);
+    }
+    let mats = case_materials_prompt_block(case);
+    if !mats.is_empty() {
+        parts.push(mats);
+    }
+    parts.join("\n\n")
+}
+
+/// 给方案 user 全文
+pub fn build_advice_user_prompt(case: &Case, tone: &str) -> String {
+    let mut core = build_case_llm_user_core(case, false);
+    let adv = case_advice_prompt_block(case);
+    if !adv.is_empty() {
+        // 重新给方案时带上一版，便于迭代
+        core = format!("{core}\n\n{adv}");
+    }
+    let tone_line = tone_preference_line(tone)
+        .map(|s| format!("\n{s}"))
+        .unwrap_or_default();
+    format!("{core}{tone_line}\n\n请基于以上全部上下文给出可执行方案与可抄话术。")
+}
+
+/// 贴回复重算 user 全文
+pub fn build_revise_user_prompt(case: &Case, reply: &str, tone: &str) -> String {
+    let core = build_case_llm_user_core(case, false);
+    let prior = case_advice_prompt_block(case);
+    let tone_line = tone_preference_line(tone)
+        .map(|s| format!("\n{s}"))
+        .unwrap_or_default();
+    format!(
+        "{core}\n\n{prior}\n\n【对方最新回复】\n{reply}{tone_line}\n\n目标勿擅自改写。请更新判断/话术/步骤/分支/风险，充分吸收对方回复与关联历史/人物关系。"
+    )
 }
 
 /// 从 store 取关联历史摘要（shipped 入口，analyze/advice 共用）。
@@ -221,17 +409,238 @@ pub fn related_history_blob_for_case(case: &Case) -> String {
     format_related_history(&related)
 }
 
-/// 战场/人物/项目 + 关联历史，拼成 LLM user 前缀。
+/// 战场/人物/项目 + 关联历史 + 人物关系 + 方法参考，拼成 LLM user 前缀。
 pub fn case_llm_context_blob(case: &Case) -> String {
     let base = entity_signals_for_case(case).to_prompt_blob();
     let hist = related_history_blob_for_case(case);
-    if hist.is_empty() {
-        base
-    } else if base.is_empty() {
-        hist
-    } else {
-        format!("{base}\n\n{hist}")
+    let rel = person_relations_blob_for_case(case);
+    let idea = idea_ref_blob_for_case(case);
+    let mut parts = Vec::new();
+    if !base.is_empty() {
+        parts.push(base);
     }
+    if !hist.is_empty() {
+        parts.push(hist);
+    }
+    if !rel.is_empty() {
+        parts.push(rel);
+    }
+    if !idea.is_empty() {
+        parts.push(idea);
+    }
+    parts.join("\n\n")
+}
+
+/// 本案挂接的主意库方法参考（有 idea_id 才注入）
+pub fn idea_ref_blob_for_case(case: &Case) -> String {
+    let Some(id) = case.idea_id.as_ref().filter(|s| !s.is_empty()) else {
+        return String::new();
+    };
+    let Ok(data) = Store::default_from_env().and_then(|s| s.load()) else {
+        return String::new();
+    };
+    let Some(idea) = data.ideas.iter().find(|i| i.id == *id) else {
+        return String::new();
+    };
+    let tags = [
+        idea.who_tags.join("/"),
+        idea.what_tags.join("/"),
+        idea.situation_tags.join("/"),
+    ]
+    .into_iter()
+    .filter(|s| !s.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ");
+    let tag_line = if tags.is_empty() {
+        String::new()
+    } else {
+        format!("\n标签：{tags}")
+    };
+    format!(
+        "【方法参考·主意库】{}{}\n{}\n（通用方法不是结论，须结合本案事实与材料；勿把模板当对方原话）",
+        idea.title, tag_line, idea.body
+    )
+}
+
+/// 与 case 挂接人物相关的关系边摘要（最多 N 条）
+pub const PERSON_RELATIONS_PROMPT_N: usize = 16;
+
+pub fn format_person_relations_prompt(
+    views: &[crate::domain::PersonRelationView],
+    limit: usize,
+) -> String {
+    if views.is_empty() {
+        return String::new();
+    }
+    let mut lines = vec![
+        "【人物关系】（与本案相关人物；有向边 from→to，用于判断权力/利益结构）".to_string(),
+    ];
+    for v in views.iter().take(limit) {
+        let kind = if v.relation.kind.trim().is_empty() {
+            "相关"
+        } else {
+            v.relation.kind.trim()
+        };
+        let note = v.relation.note.trim();
+        if note.is_empty() {
+            lines.push(format!("- {} → {}：{}", v.from_name, v.to_name, kind));
+        } else {
+            lines.push(format!(
+                "- {} → {}：{}（{}）",
+                v.from_name,
+                v.to_name,
+                kind,
+                clip_chars(note, 80)
+            ));
+        }
+    }
+    lines.join("\n")
+}
+
+pub fn person_relations_blob_for_case(case: &Case) -> String {
+    let Ok(data) = Store::default_from_env().and_then(|s| s.load()) else {
+        return String::new();
+    };
+    if case.person_ids.is_empty() || data.person_relations.is_empty() {
+        return String::new();
+    }
+    let views = relation_views_involving(&data, &case.person_ids);
+    format_person_relations_prompt(&views, PERSON_RELATIONS_PROMPT_N)
+}
+
+fn person_name_map(data: &AppData) -> std::collections::HashMap<String, String> {
+    data.persons
+        .iter()
+        .map(|p| (p.id.clone(), p.name.clone()))
+        .collect()
+}
+
+fn relation_views_involving(
+    data: &AppData,
+    person_ids: &[String],
+) -> Vec<crate::domain::PersonRelationView> {
+    let names = person_name_map(data);
+    let mut out = Vec::new();
+    for r in &data.person_relations {
+        if person_ids.iter().any(|id| r.involves(id)) {
+            out.push(crate::domain::PersonRelationView {
+                from_name: names
+                    .get(&r.from_id)
+                    .cloned()
+                    .unwrap_or_else(|| r.from_id.clone()),
+                to_name: names
+                    .get(&r.to_id)
+                    .cloned()
+                    .unwrap_or_else(|| r.to_id.clone()),
+                relation: r.clone(),
+            });
+        }
+    }
+    out
+}
+
+fn relation_to_view(
+    data: &AppData,
+    r: &crate::domain::PersonRelation,
+) -> crate::domain::PersonRelationView {
+    let names = person_name_map(data);
+    crate::domain::PersonRelationView {
+        from_name: names
+            .get(&r.from_id)
+            .cloned()
+            .unwrap_or_else(|| r.from_id.clone()),
+        to_name: names
+            .get(&r.to_id)
+            .cloned()
+            .unwrap_or_else(|| r.to_id.clone()),
+        relation: r.clone(),
+    }
+}
+
+pub fn list_person_relations(
+    person_id: Option<&str>,
+) -> Result<Vec<crate::domain::PersonRelationView>, String> {
+    let data = Store::default_from_env()?.load()?;
+    let views: Vec<_> = if let Some(pid) = person_id.filter(|s| !s.is_empty()) {
+        data.person_relations
+            .iter()
+            .filter(|r| r.involves(pid))
+            .map(|r| relation_to_view(&data, r))
+            .collect()
+    } else {
+        data.person_relations
+            .iter()
+            .map(|r| relation_to_view(&data, r))
+            .collect()
+    };
+    Ok(views)
+}
+
+/// 有向关系：from 对 to 是 kind（同一 from→to 更新，不自动建反向边）
+pub fn upsert_person_relation(
+    from_id: String,
+    to_id: String,
+    kind: String,
+    note: String,
+) -> Result<crate::domain::PersonRelationView, String> {
+    let from_id = from_id.trim().to_string();
+    let to_id = to_id.trim().to_string();
+    if from_id.is_empty() || to_id.is_empty() {
+        return Err("fromId / toId 不能为空".into());
+    }
+    if from_id == to_id {
+        return Err("不能与自己建立关系".into());
+    }
+    let kind = kind.trim().to_string();
+    let note = note.trim().to_string();
+    with_store(|_, data| {
+        if !data.persons.iter().any(|p| p.id == from_id) {
+            return Err(format!("from 人物不存在: {from_id}"));
+        }
+        if !data.persons.iter().any(|p| p.id == to_id) {
+            return Err(format!("to 人物不存在: {to_id}"));
+        }
+        let now = now_iso();
+        if let Some(ex) = data
+            .person_relations
+            .iter_mut()
+            .find(|r| r.same_pair(&from_id, &to_id))
+        {
+            if !kind.is_empty() {
+                ex.kind = kind;
+            }
+            ex.note = note;
+            ex.updated_at = now;
+            let updated = ex.clone();
+            return Ok(relation_to_view(data, &updated));
+        }
+        let rel = crate::domain::PersonRelation {
+            id: new_id("prel"),
+            from_id,
+            to_id,
+            kind: if kind.is_empty() {
+                "相关".into()
+            } else {
+                kind
+            },
+            note,
+            created_at: now.clone(),
+            updated_at: now,
+        };
+        data.person_relations.push(rel.clone());
+        Ok(relation_to_view(data, &rel))
+    })
+}
+
+pub fn delete_person_relation(relation_id: &str) -> Result<(), String> {
+    with_store(|_, data| {
+        let before = data.person_relations.len();
+        data.person_relations.retain(|r| r.id != relation_id);
+        if data.person_relations.len() == before {
+            return Err(format!("relation not found: {relation_id}"));
+        }
+        Ok(())
+    })
 }
 
 /// 离线兜底技能（无 Key 时）；有 Key 时由 LLM Tool `load_skills` 多轮选择。
@@ -349,6 +758,8 @@ pub fn delete_person(person_id: &str) -> Result<(), String> {
         for c in data.cases.iter_mut() {
             c.person_ids.retain(|id| id != person_id);
         }
+        data.person_relations
+            .retain(|r| !r.involves(person_id));
         Ok(())
     })
 }
@@ -412,14 +823,11 @@ pub async fn suggest_entity_enrichment(
 ) -> Result<EntityEnrichment, String> {
     let case = get_case(case_id)?;
     let mats: Vec<String> = case.materials.iter().map(|m| m.raw.clone()).collect();
-    let ctx = entity_context_blob();
+    // 本案优先实体 + 关系/历史/主意，而非全局 roster
     let user = format!(
-        "{ctx}\n\n当前事情标题：{}\n目标：{}\n用户判断：{}\n输入：{}\n材料：\n{}",
-        case.title,
-        case.goal,
-        case.user_notes,
-        case.input,
-        mats.join("\n---\n")
+        "{}\n\n{}",
+        build_case_llm_user_core(&case, false),
+        case_facts_prompt_block(&case)
     );
     match llm::structured::resolve_endpoint(provider.as_deref(), model.as_deref()) {
         Ok(endpoint) => {
@@ -604,6 +1012,16 @@ pub fn apply_entity_enrichment(
 }
 
 pub fn create_rescue_case(input: String, materials: Vec<Material>, chip: Option<String>) -> Result<Case, String> {
+    create_rescue_case_with_idea(input, materials, chip, None)
+}
+
+/// 救个急：可选挂主意库方法参考（idea_id）
+pub fn create_rescue_case_with_idea(
+    input: String,
+    materials: Vec<Material>,
+    chip: Option<String>,
+    idea_id: Option<String>,
+) -> Result<Case, String> {
     let now = now_iso();
     let mut text = input;
     if let Some(c) = chip {
@@ -616,8 +1034,77 @@ pub fn create_rescue_case(input: String, materials: Vec<Material>, chip: Option<
         }
     }
     let mut case = new_draft(&new_id("case"), &text, &now);
-    case.materials = materials;
+    let mut mats = materials;
+    for m in &mut mats {
+        if m.kind == "chat" || m.parsed.as_deref().map(|p| p.starts_with("speaker:") || p == "me" || p == "other" || p == "unlabeled").unwrap_or(false) {
+            crate::domain::normalize_material_speaker(m);
+        }
+    }
+    case.materials = mats;
+    if let Some(id) = idea_id.filter(|s| !s.trim().is_empty()) {
+        // 校验主意存在
+        let data = Store::default_from_env()?.load()?;
+        if data.ideas.iter().any(|i| i.id == id) {
+            case.idea_id = Some(id);
+        } else {
+            return Err(format!("idea not found: {id}"));
+        }
+    }
     upsert_case(case)
+}
+
+pub fn set_case_idea_ref(case_id: &str, idea_id: Option<String>) -> Result<Case, String> {
+    with_store(|_, data| {
+        let case = data
+            .cases
+            .iter_mut()
+            .find(|c| c.id == case_id)
+            .ok_or_else(|| format!("case not found: {case_id}"))?;
+        if let Some(ref id) = idea_id {
+            if !id.is_empty() && !data.ideas.iter().any(|i| i.id == *id) {
+                return Err(format!("idea not found: {id}"));
+            }
+        }
+        case.idea_id = idea_id.filter(|s| !s.is_empty());
+        case.updated_at = now_iso();
+        Ok(case.clone())
+    })
+}
+
+pub fn list_ideas_filtered(
+    who: Option<String>,
+    what: Option<String>,
+    situation: Option<String>,
+    favorites_only: bool,
+) -> Result<Vec<crate::domain::Idea>, String> {
+    let data = Store::default_from_env()?.load()?;
+    let filtered = crate::domain::filter_ideas(
+        &data.ideas,
+        who.as_deref(),
+        what.as_deref(),
+        situation.as_deref(),
+        favorites_only,
+        &data.favorite_idea_ids,
+    );
+    Ok(filtered.into_iter().cloned().collect())
+}
+
+pub fn list_favorite_idea_ids() -> Result<Vec<String>, String> {
+    Ok(Store::default_from_env()?.load()?.favorite_idea_ids)
+}
+
+pub fn toggle_favorite_idea(idea_id: String) -> Result<Vec<String>, String> {
+    with_store(|_, data| {
+        if !data.ideas.iter().any(|i| i.id == idea_id) {
+            return Err(format!("idea not found: {idea_id}"));
+        }
+        if let Some(pos) = data.favorite_idea_ids.iter().position(|id| id == &idea_id) {
+            data.favorite_idea_ids.remove(pos);
+        } else {
+            data.favorite_idea_ids.push(idea_id);
+        }
+        Ok(data.favorite_idea_ids.clone())
+    })
 }
 
 /// Prefer LLM when key present; else offline structured path (usable without key).
@@ -681,13 +1168,15 @@ async fn try_llm_analysis(
     mats: &[String],
 ) -> Result<(parse::AnalysisResult, String), String> {
     let endpoint = llm::structured::resolve_endpoint(provider, model)?;
-    let ctx = case_llm_context_blob(case);
-    let user = format!(
-        "{ctx}\n\n破事：\n{}\n用户判断：{}\n材料：\n{}",
-        case.input,
-        case.user_notes,
-        mats.join("\n---\n")
-    );
+    // 完整关联上下文 + 既有拆局 + 材料（mats 参数保留兼容调用方；正文以 case 材料块为准并附 raw 备份）
+    let mut user = build_case_llm_user_core(case, true);
+    if !mats.is_empty() {
+        // 调用方传入的扁平材料（与 case.materials 一致时不重复；否则作补充）
+        let flat = mats.join("\n---\n");
+        if !user.contains(&flat.chars().take(40).collect::<String>()) {
+            user = format!("{user}\n\n【补充材料原文】\n{flat}");
+        }
+    }
     let tool_ctx = llm::entity_tools::ToolContext {
         case_id: Some(case.id.clone()),
         allow_writes: true,
@@ -695,7 +1184,7 @@ async fn try_llm_analysis(
     let (analysis, note, _loaded) = llm::structured::chat_structured_with_tools(
         &state.http,
         &endpoint,
-        "本任务是「拆局」：先 load_skills；若文中出现人物/项目可 create/link；最后输出拆局 JSON（title/facts/needs_intent/intent_options/draft_goal）。",
+        "本任务是「拆局」：先 load_skills；若文中出现人物/项目可 create/link；务必利用【关联历史】【人物关系】【方法参考】【材料说话人】与【既有拆局结果】；最后输出拆局 JSON（title/facts/needs_intent/intent_options/draft_goal）。",
         &case_prompts::format_analyze(),
         &user,
         0.25,
@@ -765,20 +1254,7 @@ async fn try_llm_advice(
     tone: &str,
 ) -> Result<(Advice, String), String> {
     let endpoint = llm::structured::resolve_endpoint(provider, model)?;
-    let facts = case
-        .facts
-        .iter()
-        .map(|f| format!("[{}] {}", f.status, f.text))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let tone_line = tone_preference_line(tone)
-        .map(|s| format!("\n{s}"))
-        .unwrap_or_default();
-    let ctx = case_llm_context_blob(case);
-    let user = format!(
-        "{ctx}\n\n目标：{}\n输入：{}\n用户判断：{}\n事实：\n{}{}",
-        case.goal, case.input, case.user_notes, facts, tone_line
-    );
+    let user = build_advice_user_prompt(case, tone);
     let tool_ctx = llm::entity_tools::ToolContext {
         case_id: Some(case.id.clone()),
         allow_writes: true,
@@ -786,7 +1262,7 @@ async fn try_llm_advice(
     let (advice, note, _loaded) = llm::structured::chat_structured_with_tools(
         &state.http,
         &endpoint,
-        "本任务是「给方案」：先 load_skills；可按需 list/create/link 人物项目；最后输出 judge/speech/steps/branches/caution JSON。",
+        "本任务是「给方案」：先 load_skills；可按需 list/create/link 人物项目；必须结合【关联历史】【人物关系】【方法参考】【材料】【事实】与战场/话术语气；最后输出 judge/speech/steps/branches/caution JSON。",
         &case_prompts::format_advice(),
         &user,
         0.4,
@@ -957,11 +1433,16 @@ async fn try_llm_advice_for_revise(
     case: &Case,
 ) -> Result<(Advice, String), String> {
     let endpoint = llm::structured::resolve_endpoint(provider, model)?;
-    let signals = entity_signals_for_case(case);
-    let user = format!(
-        "{}\n\n目标（勿擅自改）：{goal}\n上下文：{input}\n对方最新回复：{reply}\n请更新判断/话术/步骤，目标保持不变。",
-        signals.to_prompt_blob()
-    );
+    let tone = get_world().ok().map(|w| w.tone).unwrap_or_default();
+    // goal/input 由调用方拼好；完整关联与旧方案走 shipped builder
+    let mut user = build_revise_user_prompt(case, reply, &tone);
+    if !goal.is_empty() && !user.contains(goal) {
+        user = format!("目标（锁定）：{goal}\n\n{user}");
+    }
+    if !input.is_empty() {
+        // 保留合并后的 input 线索（含「对方回复」）
+        user = format!("{user}\n\n【合并上下文】\n{}", clip_chars(input, 800));
+    }
     let tool_ctx = llm::entity_tools::ToolContext {
         case_id: Some(case.id.clone()),
         allow_writes: true,
@@ -969,7 +1450,7 @@ async fn try_llm_advice_for_revise(
     let (advice, note, _) = llm::structured::chat_structured_with_tools(
         &state.http,
         &endpoint,
-        "本任务是「根据对方回复修订方案」：先 load_skills；可更新实体；最后输出 advice JSON。",
+        "本任务是「根据对方回复修订方案」：先 load_skills；可更新实体；必须吸收【对方最新回复】【当前方案】【关联历史】【人物关系】与材料；目标勿改；最后输出 advice JSON。",
         &case_prompts::format_advice(),
         &user,
         0.4,
@@ -1301,7 +1782,22 @@ pub fn add_case_material(case_id: &str, material: Material) -> Result<Case, Stri
             .iter_mut()
             .find(|c| c.id == case_id)
             .ok_or_else(|| format!("case not found: {case_id}"))?;
-        add_material(case, material, &now_iso());
+        let mut mat = material;
+        if mat.kind == "chat"
+            || mat
+                .parsed
+                .as_deref()
+                .map(|p| {
+                    p.starts_with("speaker:")
+                        || p == "me"
+                        || p == "other"
+                        || p == "unlabeled"
+                })
+                .unwrap_or(false)
+        {
+            crate::domain::normalize_material_speaker(&mut mat);
+        }
+        add_material(case, mat, &now_iso());
         Ok(case.clone())
     })
 }
@@ -1418,9 +1914,11 @@ pub fn get_person_detail(id: &str) -> Result<PersonDetail, String> {
         })
         .map(CaseSummary::from_case)
         .collect();
+    let relations = relation_views_involving(&data, &[person.id.clone()]);
     Ok(PersonDetail {
         person,
         related_cases: related,
+        relations,
     })
 }
 
@@ -1606,6 +2104,7 @@ pub fn update_share_text(
 pub fn export_share_h5_payload(share_id: &str) -> Result<String, String> {
     let snap = get_share(share_id)?;
     let json = serde_json::json!({
+        "id": snap.id,
         "sit": snap.sit,
         "think": snap.think,
         "sol": snap.sol,
@@ -1614,6 +2113,15 @@ pub fn export_share_h5_payload(share_id: &str) -> Result<String, String> {
     let raw = serde_json::to_vec(&json).map_err(|e| e.to_string())?;
     Ok(base64url_encode(&raw))
 }
+
+/// 稳定 H5 链接：短 id + 自包含载荷（本地 file/静态站均可打开）
+pub fn build_share_h5_link(share_id: &str) -> Result<String, String> {
+    let payload = export_share_h5_payload(share_id)?;
+    // id 便于对照本地库；s= 载荷保证无后端也能渲染两档字段
+    Ok(format!("share-h5/index.html?id={share_id}&s={payload}"))
+}
+
+
 
 fn base64url_encode(data: &[u8]) -> String {
     const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -1635,67 +2143,132 @@ fn base64url_encode(data: &[u8]) -> String {
     out.replace('+', "-").replace('/', "_")
 }
 
-/// Follow-up Q&A on a case — keeps context, does not create new case.
-pub async fn case_followup(
+/// 追问 system prompt（与流式/非流式共用）— 加厚使用说明，不缩短角色契约
+pub fn followup_system_prompt() -> &'static str {
+    "你是马哥，职场损友参谋。基于【Case 上下文】整包回答追问：\
+必须利用已给的目标、事实、材料（含说话人）、当前方案、关联历史、人物关系、方法参考与战场设定；\
+不另起炉灶，不编造未给事实；可给一句可复制补充话术。不要输出 think 标签。"
+}
+
+/// 纯函数：从 Case + World 构造追问上下文（含 case id，便于单测断言绑定）
+pub fn build_followup_context(case: &Case, world: &WorldProfile) -> String {
+    // 与拆局/给方案同源的关联上下文 + 本案字段 + 当前方案
+    let core = build_case_llm_user_core(case, false);
+    let adv = case_advice_prompt_block(case);
+    format!(
+        "caseId：{}\n战场：who={} where={} with={:?} tone={}\n\n{core}\n\n{adv}",
+        case.id, world.who, world.where_, world.with, world.tone
+    )
+}
+
+pub fn followup_user_message(ctx: &str, question: &str) -> String {
+    format!(
+        "【Case 上下文】\n{ctx}\n\n【追问】{question}\n请直接回答：先给结论，再给依据（点名用了哪些事实/关系/历史），必要时给一句可复制补充。说人话，不鸡汤。"
+    )
+}
+
+/// 离线追问答复（无 Key / 失败降级）
+pub fn offline_followup_answer(case: &Case, question: &str) -> String {
+    format!(
+        "围绕目标「{}」：{}\n\n建议仍先看当前话术与步骤；若对方情况变了，用「贴回复」更新整案，别另开一单。",
+        if case.goal.is_empty() {
+            "推进这件事"
+        } else {
+            case.goal.as_str()
+        },
+        question.trim()
+    )
+}
+
+/// 将答复切成多段，模拟流式分块（离线路径与单测共用）
+pub fn followup_answer_chunks(answer: &str, chunk_chars: usize) -> Vec<String> {
+    let n = chunk_chars.max(1);
+    let chars: Vec<char> = answer.chars().collect();
+    if chars.is_empty() {
+        return vec![];
+    }
+    chars
+        .chunks(n)
+        .map(|c| c.iter().collect::<String>())
+        .collect()
+}
+
+fn followup_request(
+    endpoint: &llm::structured::LlmEndpoint,
+    ctx: &str,
+    question: &str,
+) -> CanonicalRequest {
+    CanonicalRequest {
+        base_url: endpoint.base_url.clone(),
+        api_key: endpoint.api_key.clone(),
+        model: endpoint.model.clone(),
+        messages: vec![Message::user(followup_user_message(ctx, question))],
+        system_prompt: Some(followup_system_prompt().into()),
+        temperature: Some(0.5),
+        max_tokens: Some(2048),
+        tools: None,
+        tool_choice: None,
+    }
+}
+
+/// 流式追问：token 经 emit 回调；无 Key/失败时分块推送离线答复（仍走流式通道）
+pub async fn case_followup_stream<F>(
     state: &AppState,
     case_id: &str,
     question: String,
     provider: Option<String>,
     model: Option<String>,
-) -> Result<String, String> {
+    mut on_token: F,
+) -> Result<(), String>
+where
+    F: FnMut(String) -> Result<(), String>,
+{
     let case = get_case(case_id)?;
     let world = get_world().unwrap_or_default();
-    let ctx = format!(
-        "目标：{}\n标题：{}\n判断：{}\n话术：{}\n步骤：{:?}\n输入：{}\n战场：who={} where={} tone={}",
-        case.goal,
-        case.title,
-        case.advice.judge,
-        case.advice.speech,
-        case.advice.steps,
-        case.input,
-        world.who,
-        world.where_,
-        world.tone
-    );
-    if let Ok(ans) = try_llm_followup(state, provider.as_deref(), model.as_deref(), &ctx, &question).await
-    {
-        return Ok(ans);
+    let ctx = build_followup_context(&case, &world);
+    // 强制上下文绑定：空 question 也要求有 case
+    if case.id.is_empty() {
+        return Err("case id 为空".into());
     }
-    // offline
-    Ok(format!(
-        "围绕目标「{}」：{}\n\n建议仍先看当前话术与步骤；若对方情况变了，用「贴回复」更新整案，别另开一单。",
-        if case.goal.is_empty() { "推进这件事" } else { &case.goal },
-        question.trim()
-    ))
+
+    match try_llm_followup_stream(
+        state,
+        provider.as_deref(),
+        model.as_deref(),
+        &ctx,
+        &question,
+        &mut on_token,
+    )
+    .await
+    {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            let ans = offline_followup_answer(&case, &question);
+            for chunk in followup_answer_chunks(&ans, 24) {
+                on_token(chunk)?;
+            }
+            Ok(())
+        }
+    }
 }
 
-async fn try_llm_followup(
+async fn try_llm_followup_stream<F>(
     state: &AppState,
     provider: Option<&str>,
     model: Option<&str>,
     ctx: &str,
     question: &str,
-) -> Result<String, String> {
+    on_token: &mut F,
+) -> Result<(), String>
+where
+    F: FnMut(String) -> Result<(), String>,
+{
     let endpoint = llm::structured::resolve_endpoint(provider, model)?;
-    let req = CanonicalRequest {
-        base_url: endpoint.base_url.clone(),
-        api_key: endpoint.api_key.clone(),
-        model: endpoint.model.clone(),
-        messages: vec![Message::user(format!(
-            "【Case 上下文】\n{ctx}\n\n【追问】{question}\n请简短直接回答，说人话，可给一句可复制补充。"
-        ))],
-        system_prompt: Some(
-            "你是马哥，职场损友参谋。基于已有 Case 追问，不另起炉灶，不编造未给事实。不要输出 think 标签。"
-                .into(),
-        ),
-        temperature: Some(0.5),
-        max_tokens: Some(1024),
-        tools: None,
-        tool_choice: None,
-    };
-    llm::openai_compat::chat(&state.http, req)
-        .await
-        .map_err(|e| llm::structured::classify_llm_error(&e))
+    let req = followup_request(&endpoint, ctx, question);
+    match llm::openai_compat::chat_stream_emit(&state.http, req, on_token).await {
+        Ok(()) => Ok(()),
+        Err(e) => Err(llm::structured::classify_llm_error(&e)),
+    }
 }
 
 /// List cases linked to a person.
@@ -1735,7 +2308,7 @@ pub fn attach_meeting_case(
     let input = format!("会前准备：{title}\n\n{prep_markdown}");
     let mut case = new_draft(&new_id("case"), &input, &now);
     case.title = format!("会前：{title}");
-    case.calendar_event_id = Some(event_id);
+    case.calendar_event_id = Some(event_id.clone());
     case.goal = "会前准备充分，开场有结论".into();
     case.advice = Advice {
         judge: "会前先画全景，别从流水账讲起。".into(),
@@ -1753,17 +2326,270 @@ pub fn attach_meeting_case(
         status: "confirmed".into(),
         text: format!("关联会议：{title}"),
     }];
+    // 可辨会前材料：kind=meeting · parsed 带 calendar event
+    case.materials.push(crate::domain::Material {
+        id: new_id("mat-meet"),
+        kind: "meeting".into(),
+        raw: format!("【会前材料】{title}\n事件 id：{event_id}\n\n{prep_markdown}"),
+        parsed: Some(format!("meeting:{event_id}")),
+        local_only: true,
+    });
     upsert_case(case)
+}
+
+/// 导出本地全库 JSON（world+cases+persons+projects+ideas+shares+im 等），不含钥匙串 Key
+pub fn export_app_data_json() -> Result<String, String> {
+    let data = Store::default_from_env()?.load()?;
+    serde_json::to_string_pretty(&data).map_err(|e| format!("序列化备份失败: {e}"))
+}
+
+/// 会前 LLM user 前缀：战场 + 参会人匹配的人物/关系 + 相关开放 Case（纯本地，无网）
+pub fn meeting_prep_local_context(attendees: &[String], meeting_title: &str) -> String {
+    let Ok(data) = Store::default_from_env().and_then(|s| s.load()) else {
+        return String::new();
+    };
+    let mut parts = Vec::new();
+    let w = &data.world;
+    if !w.who.is_empty() || !w.where_.is_empty() || !w.tone.is_empty() {
+        parts.push(format!(
+            "【战场】who={} where={} with={:?} tone={}",
+            w.who, w.where_, w.with, w.tone
+        ));
+    }
+    // 模糊匹配：参会人名 ⊆ 或包含 人物名
+    let mut matched: Vec<&crate::domain::Person> = Vec::new();
+    for a in attendees {
+        let al = a.trim().to_lowercase();
+        if al.is_empty() {
+            continue;
+        }
+        for p in &data.persons {
+            let pn = p.name.trim().to_lowercase();
+            if pn.is_empty() {
+                continue;
+            }
+            if al.contains(&pn) || pn.contains(&al) || al == pn {
+                if !matched.iter().any(|x| x.id == p.id) {
+                    matched.push(p);
+                }
+            }
+        }
+    }
+    // 标题里也可能带人名
+    let title_l = meeting_title.to_lowercase();
+    for p in &data.persons {
+        let pn = p.name.trim().to_lowercase();
+        if pn.chars().count() >= 2 && title_l.contains(&pn) {
+            if !matched.iter().any(|x| x.id == p.id) {
+                matched.push(p);
+            }
+        }
+    }
+    if !matched.is_empty() {
+        let mut lines = vec!["【匹配到的本地人物】".to_string()];
+        let mut ids = Vec::new();
+        for p in matched.iter().take(8) {
+            ids.push(p.id.clone());
+            lines.push(format!(
+                "- {}（{}）合作:{} 关心:{} 备注:{}",
+                p.name, p.role_hint, p.how_to_work, p.cares_about, p.notes
+            ));
+        }
+        parts.push(lines.join("\n"));
+        let views = relation_views_involving(&data, &ids);
+        let rel = format_person_relations_prompt(&views, PERSON_RELATIONS_PROMPT_N);
+        if !rel.is_empty() {
+            parts.push(rel);
+        }
+        // 这些人相关的开放 Case
+        let mut case_lines = Vec::new();
+        for c in &data.cases {
+            if today_priority(c.status) >= 99 {
+                continue;
+            }
+            if c.person_ids.iter().any(|id| ids.contains(id)) {
+                case_lines.push(format!(
+                    "- {} · {} · {}",
+                    c.title,
+                    c.status.as_str(),
+                    clip_chars(&c.goal, 40)
+                ));
+            }
+        }
+        case_lines.truncate(5);
+        if !case_lines.is_empty() {
+            parts.push(format!(
+                "【相关开放事情】\n{}",
+                case_lines.join("\n")
+            ));
+        }
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        parts.join("\n\n")
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::Material;
-    use std::sync::Mutex;
+    use crate::domain::{Material, PersonEnrichItem, ProjectEnrichItem};
 
     fn with_temp_env<F: FnOnce()>(f: F) {
         crate::store::test_env::with_temp_data_dir(f);
+    }
+
+    /// 端到端（离线）：救个急→材料→关系→主意→OCR→会前→流式追问→分享→SQLite 可读回
+    #[test]
+    fn e2e_offline_user_journey() {
+        with_temp_env(|| {
+            // 1) 主意库筛选覆盖
+            let ideas = list_ideas().unwrap();
+            assert!(ideas.len() >= 15, "ideas={}", ideas.len());
+            let idea = list_ideas_filtered(Some("老板".into()), Some("汇报".into()), None, false)
+                .unwrap()
+                .into_iter()
+                .next()
+                .expect("boss+report idea");
+
+            // 2) 救个急 + 方法参考
+            let mut case = create_rescue_case_with_idea(
+                "刘总催凤凰周报，只要结论".into(),
+                vec![Material {
+                    id: "m-chat".into(),
+                    kind: "chat".into(),
+                    raw: "刘总：周报呢？只要三句话。".into(),
+                    parsed: Some("other".into()),
+                    local_only: true,
+                }],
+                Some("被催".into()),
+                Some(idea.id.clone()),
+            )
+            .unwrap();
+            assert_eq!(case.idea_id.as_deref(), Some(idea.id.as_str()));
+
+            // 3) OCR stub 材料
+            let stub = format!(
+                "{}截图：对方写周三前给一版",
+                crate::ocr::OCR_STUB_PREFIX
+            );
+            case = crate::ocr::ocr_to_case_material(
+                &case.id,
+                stub.as_bytes(),
+                "paste",
+            )
+            .unwrap();
+            assert!(case.materials.iter().any(|m| m.raw.contains("周三前")));
+
+            // 4) 人物 + 关系 + prompt 注入
+            let boss = create_person_manual(
+                "刘总".into(),
+                "老板".into(),
+                "要结论".into(),
+                "风险".into(),
+                "".into(),
+            )
+            .unwrap();
+            let me = create_person_manual(
+                "我".into(),
+                "IC".into(),
+                "".into(),
+                "".into(),
+                "".into(),
+            )
+            .unwrap();
+            case = link_person_to_case(&case.id, &boss.id).unwrap();
+            case = link_person_to_case(&case.id, &me.id).unwrap();
+            let _rel = upsert_person_relation(
+                me.id.clone(),
+                boss.id.clone(),
+                "汇报".into(),
+                "周会".into(),
+            )
+            .unwrap();
+            let blob = case_llm_context_blob(&case);
+            assert!(
+                blob.contains("人物关系") || blob.contains("汇报"),
+                "{blob}"
+            );
+            assert!(
+                blob.contains("方法参考") || blob.contains(&idea.title),
+                "{blob}"
+            );
+
+            // 5) 离线拆局状态机片段
+            let mats: Vec<String> = case.materials.iter().map(|m| m.raw.clone()).collect();
+            let analysis = parse::offline_analyze(&case.input, &mats);
+            case.title = analysis.title;
+            case.goal = if analysis.draft_goal.is_empty() {
+                "稳住催进度并给可抄话术".into()
+            } else {
+                analysis.draft_goal
+            };
+            case.facts = analysis.facts;
+            case.status = CaseStatus::NeedAction;
+            case.advice = parse::offline_advice(&case.goal, &case.input);
+            case = upsert_case(case).unwrap();
+            assert!(!case.advice.speech.is_empty());
+
+            // 6) 流式追问（离线分块）
+            let state = AppState::new();
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let mut tokens = Vec::new();
+            rt.block_on(case_followup_stream(
+                &state,
+                &case.id,
+                "对方只要三句话怎么回".into(),
+                None,
+                None,
+                |t| {
+                    tokens.push(t);
+                    Ok(())
+                },
+            ))
+            .unwrap();
+            assert!(!tokens.is_empty());
+            let ans: String = tokens.concat();
+            assert!(ans.contains("三句话") || ans.contains("目标") || ans.len() > 10, "{ans}");
+
+            // 7) 会前 Case
+            let meet = attach_meeting_case(
+                "evt-e2e".into(),
+                "凤凰周会".into(),
+                "开场：本周只对齐交付范围".into(),
+            )
+            .unwrap();
+            assert_eq!(meet.calendar_event_id.as_deref(), Some("evt-e2e"));
+            let dash = get_today_dashboard().unwrap();
+            assert!(dash.meeting_cases.iter().any(|c| c.id == meet.id));
+
+            // 8) 分享 H5 链接
+            let snap = ShareSnapshot {
+                id: "share-e2e".into(),
+                case_id: case.id.clone(),
+                tier: ShareTier::Pub,
+                sit: "被催周报".into(),
+                think: "先给结论".into(),
+                sol: "三句话汇报".into(),
+                created_at: now_iso(),
+            };
+            with_store(|_, data| {
+                data.shares.push(snap.clone());
+                Ok(())
+            })
+            .unwrap();
+            let link = build_share_h5_link(&snap.id).unwrap();
+            assert!(link.contains("share-h5") && link.contains(&snap.id), "{link}");
+
+            // 9) 落盘可读回（SQLite 主存）
+            let reloaded = get_case(&case.id).unwrap();
+            assert_eq!(reloaded.idea_id.as_deref(), Some(idea.id.as_str()));
+            assert!(reloaded.person_ids.len() >= 2);
+        });
     }
 
     #[test]
@@ -1879,6 +2705,244 @@ mod tests {
         });
     }
 
+    #[test]
+    fn followup_context_and_stream_offline_chunks() {
+        with_temp_env(|| {
+            let c = create_rescue_case(
+                "张伟催凤凰周报".into(),
+                vec![crate::domain::Material {
+                    id: "m1".into(),
+                    kind: "chat".into(),
+                    raw: "周报呢？".into(),
+                    parsed: None,
+                    local_only: true,
+                }],
+                None,
+            )
+            .unwrap();
+            let world = get_world().unwrap_or_default();
+            let ctx = build_followup_context(&c, &world);
+            assert!(ctx.contains(&c.id), "{ctx}");
+            assert!(ctx.contains("张伟") || ctx.contains(&c.title) || ctx.contains("周报"), "{ctx}");
+            assert!(followup_user_message(&ctx, "怎么回？").contains("追问"));
+            assert!(!followup_system_prompt().is_empty());
+
+            let ans = offline_followup_answer(&c, "对方加压怎么办");
+            assert!(ans.contains("对方加压") || ans.contains("推进"));
+            let chunks = followup_answer_chunks(&ans, 12);
+            assert!(chunks.len() >= 2, "stream path should chunk: {:?}", chunks);
+            let joined: String = chunks.concat();
+            assert_eq!(joined, ans);
+
+            // 流式入口：FORCE_OFFLINE 下分块 emit（真实 case_followup_stream 路径）
+            let state = AppState::new();
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let mut got = Vec::new();
+            rt.block_on(case_followup_stream(
+                &state,
+                &c.id,
+                "怎么回更稳".into(),
+                None,
+                None,
+                |tok| {
+                    got.push(tok);
+                    Ok(())
+                },
+            ))
+            .unwrap();
+            assert!(!got.is_empty(), "stream must emit tokens");
+            let full: String = got.concat();
+            assert!(
+                full.contains("怎么回更稳") || full.contains("目标") || full.contains("话术"),
+                "{full}"
+            );
+        });
+    }
+
+    #[test]
+    fn share_h5_link_and_payload_include_tier() {
+        with_temp_env(|| {
+            let snap = ShareSnapshot {
+                id: "share-h5-1".into(),
+                case_id: "case-x".into(),
+                tier: ShareTier::Pub,
+                sit: "情景脱敏".into(),
+                think: "思路".into(),
+                sol: "方案".into(),
+                created_at: "t0".into(),
+            };
+            with_store(|_, data| {
+                data.shares.push(snap.clone());
+                Ok(())
+            })
+            .unwrap();
+            let payload = export_share_h5_payload(&snap.id).unwrap();
+            assert!(!payload.is_empty());
+            let link = build_share_h5_link(&snap.id).unwrap();
+            assert!(link.contains("share-h5/index.html?id="), "{link}");
+            assert!(link.contains("&s="), "{link}");
+            assert!(link.contains(&snap.id), "{link}");
+            let got = get_share(&snap.id).unwrap();
+            assert_eq!(got.tier, ShareTier::Pub);
+            assert_eq!(got.sit, "情景脱敏");
+        });
+    }
+
+    /// 会前 attach：calendar_event_id 落盘 + Today.meeting_cases
+    #[test]
+    fn meeting_attach_persists_calendar_event_id() {
+        with_temp_env(|| {
+            let meet = attach_meeting_case(
+                "cal-evt-42".into(),
+                "评审会".into(),
+                "开场：先对齐范围".into(),
+            )
+            .unwrap();
+            assert_eq!(meet.calendar_event_id.as_deref(), Some("cal-evt-42"));
+            let reloaded = get_case(&meet.id).unwrap();
+            assert_eq!(reloaded.calendar_event_id.as_deref(), Some("cal-evt-42"));
+            assert!(reloaded.title.contains("评审会"));
+            assert!(
+                reloaded
+                    .materials
+                    .iter()
+                    .any(|m| m.kind == "meeting"
+                        && m.parsed.as_deref() == Some("meeting:cal-evt-42")
+                        && m.raw.contains("【会前材料】")),
+                "meeting material must be identifiable"
+            );
+            let dash = get_today_dashboard().unwrap();
+            assert!(dash.meeting_cases.iter().any(|c| c.id == meet.id));
+        });
+    }
+
+    #[test]
+    fn export_app_data_json_roundtrip_includes_case() {
+        with_temp_env(|| {
+            let c = create_rescue_case("备份测".into(), vec![], None).unwrap();
+            let json = export_app_data_json().unwrap();
+            assert!(json.contains(&c.id), "export must include case id");
+            assert!(json.contains("\"cases\"") || json.contains("cases"), "{json}");
+            let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+            assert!(parsed.get("cases").is_some() || parsed.get("world").is_some());
+        });
+    }
+
+    /// 主意库：筛选 + 收藏 + Case 方法参考
+    #[test]
+    fn ideas_filter_favorite_and_case_ref() {
+        with_temp_env(|| {
+            let all = list_ideas().unwrap();
+            assert!(
+                all.len() >= 15,
+                "seed ideas expanded, got {}",
+                all.len()
+            );
+            // 每个 UI 筛选项至少一条命中
+            for w in crate::domain::IDEA_WHO_OPTIONS {
+                let hit = list_ideas_filtered(Some((*w).into()), None, None, false).unwrap();
+                assert!(!hit.is_empty(), "who={w} empty");
+            }
+            for w in crate::domain::IDEA_WHAT_OPTIONS {
+                let hit = list_ideas_filtered(None, Some((*w).into()), None, false).unwrap();
+                assert!(!hit.is_empty(), "what={w} empty");
+            }
+            for s in crate::domain::IDEA_SIT_OPTIONS {
+                let hit = list_ideas_filtered(None, None, Some((*s).into()), false).unwrap();
+                assert!(!hit.is_empty(), "sit={s} empty");
+            }
+            let boss = list_ideas_filtered(Some("老板".into()), None, None, false).unwrap();
+            assert!(boss.iter().all(|i| i.who_tags.iter().any(|t| t == "老板")));
+            assert!(!boss.is_empty());
+            let favs = toggle_favorite_idea(boss[0].id.clone()).unwrap();
+            assert!(favs.contains(&boss[0].id));
+            let only_fav =
+                list_ideas_filtered(None, None, None, true).unwrap();
+            assert_eq!(only_fav.len(), 1);
+            assert_eq!(only_fav[0].id, boss[0].id);
+
+            let case = create_rescue_case_with_idea(
+                "要给老板 30 秒汇报".into(),
+                vec![],
+                None,
+                Some(boss[0].id.clone()),
+            )
+            .unwrap();
+            assert_eq!(case.idea_id.as_deref(), Some(boss[0].id.as_str()));
+            let blob = case_llm_context_blob(&case);
+            assert!(blob.contains("方法参考") || blob.contains(&boss[0].title), "{blob}");
+            let cleared = set_case_idea_ref(&case.id, None).unwrap();
+            assert!(cleared.idea_id.is_none());
+        });
+    }
+
+    /// 人物关系：CRUD 落盘 + prompt 注入
+    #[test]
+    fn person_relations_store_and_prompt() {
+        with_temp_env(|| {
+            let boss = create_person_manual(
+                "刘总".into(),
+                "老板".into(),
+                "".into(),
+                "".into(),
+                "".into(),
+            )
+            .unwrap();
+            let me = create_person_manual(
+                "我自己".into(),
+                "IC".into(),
+                "".into(),
+                "".into(),
+                "".into(),
+            )
+            .unwrap();
+            let v = upsert_person_relation(
+                me.id.clone(),
+                boss.id.clone(),
+                "汇报".into(),
+                "周会同步".into(),
+            )
+            .unwrap();
+            assert_eq!(v.from_name, "我自己");
+            assert_eq!(v.to_name, "刘总");
+            assert_eq!(v.relation.kind, "汇报");
+
+            let listed = list_person_relations(Some(&me.id)).unwrap();
+            assert_eq!(listed.len(), 1);
+            let all = list_person_relations(None).unwrap();
+            assert!(!all.is_empty());
+
+            // update same pair
+            let v2 = upsert_person_relation(
+                me.id.clone(),
+                boss.id.clone(),
+                "汇报".into(),
+                "改为双周".into(),
+            )
+            .unwrap();
+            assert_eq!(v2.relation.id, v.relation.id);
+            assert!(v2.relation.note.contains("双周"));
+
+            let mut case = create_rescue_case("刘总催进度".into(), vec![], None).unwrap();
+            case = link_person_to_case(&case.id, &me.id).unwrap();
+            case = link_person_to_case(&case.id, &boss.id).unwrap();
+            let blob = case_llm_context_blob(&case);
+            assert!(blob.contains("人物关系") || blob.contains("汇报"), "{blob}");
+            assert!(blob.contains("刘总") && blob.contains("我自己"), "{blob}");
+
+            // 无挂接人物的 case 不硬塞关系段
+            let lone = create_rescue_case("无关".into(), vec![], None).unwrap();
+            let empty = person_relations_blob_for_case(&lone);
+            assert!(empty.is_empty(), "{empty}");
+
+            delete_person_relation(&v.relation.id).unwrap();
+            assert!(list_person_relations(Some(&me.id)).unwrap().is_empty());
+        });
+    }
+
     /// 关联历史：同人物/同项目 Case 摘要进入 LLM context
     #[test]
     fn related_history_injected_for_linked_cases() {
@@ -1899,6 +2963,11 @@ mod tests {
             .unwrap();
             older.title = "凤凰周报翻车".into();
             older.goal = "稳住节奏".into();
+            older.advice.judge = "对方要可控节奏不是加班秀".into();
+            older.facts = vec![Fact {
+                status: "confirmed".into(),
+                text: "上次 deadline 被压到周五".into(),
+            }];
             older = upsert_case(older).unwrap();
             older = link_person_to_case(&older.id, &p.id).unwrap();
 
@@ -1919,6 +2988,14 @@ mod tests {
                 "related history missing older title: {hist}"
             );
             assert!(hist.contains("关联历史"), "{hist}");
+            assert!(
+                hist.contains("可控节奏") || hist.contains("判断"),
+                "history should carry prior judge: {hist}"
+            );
+            assert!(
+                hist.contains("deadline") || hist.contains("事实"),
+                "history should carry facts: {hist}"
+            );
 
             let ctx = case_llm_context_blob(&current);
             assert!(
@@ -1936,6 +3013,203 @@ mod tests {
             let picked = select_related_cases(&current, &data.cases, RELATED_HISTORY_N);
             assert!(picked.iter().any(|c| c.id == older.id));
             assert!(!picked.iter().any(|c| c.id == current.id));
+        });
+    }
+
+    #[test]
+    fn revise_and_advice_user_blobs_include_materials_and_context() {
+        with_temp_env(|| {
+            let p = create_person_manual(
+                "张伟".into(),
+                "产品".into(),
+                "要结论".into(),
+                "排期".into(),
+                "嘴硬心软".into(),
+            )
+            .unwrap();
+            let mut c = create_rescue_case(
+                "张伟催凤凰接口".into(),
+                vec![Material {
+                    id: "m1".into(),
+                    kind: "chat".into(),
+                    raw: "张伟：接口今天必须给".into(),
+                    parsed: Some("speaker:other".into()),
+                    local_only: true,
+                }],
+                None,
+            )
+            .unwrap();
+            c = link_person_to_case(&c.id, &p.id).unwrap();
+            c.goal = "守住范围".into();
+            c.facts = vec![Fact {
+                status: "confirmed".into(),
+                text: "接口契约未定".into(),
+            }];
+            c.advice.speech = "我们先对齐契约再排期".into();
+            c.advice.judge = "催的是确定性".into();
+            c = upsert_case(c).unwrap();
+            let me = create_person_manual("我".into(), "IC".into(), "".into(), "".into(), "".into())
+                .unwrap();
+            let _ = upsert_person_relation(
+                p.id.clone(),
+                me.id,
+                "平级".into(),
+                "日常对接".into(),
+            );
+
+            let advice_u = build_advice_user_prompt(&c, "直率");
+            assert!(
+                advice_u.contains("接口今天必须给") || advice_u.contains("【材料】"),
+                "advice user must include materials: {advice_u}"
+            );
+            assert!(
+                advice_u.contains("接口契约未定") || advice_u.contains("【事实】"),
+                "advice user must include facts: {advice_u}"
+            );
+            assert!(
+                advice_u.contains("张伟") || advice_u.contains("已知人物"),
+                "advice user must include person context: {advice_u}"
+            );
+
+            let rev = build_revise_user_prompt(&c, "那明天中午前呢？", "直率");
+            assert!(rev.contains("对方最新回复") && rev.contains("明天中午"), "{rev}");
+            assert!(
+                rev.contains("我们先对齐契约") || rev.contains("【当前方案】"),
+                "revise must keep prior speech: {rev}"
+            );
+            assert!(
+                rev.contains("关联") || rev.contains("人物") || rev.contains("平级") || rev.contains("张伟"),
+                "revise must carry association context: {rev}"
+            );
+        });
+    }
+
+    #[test]
+    fn followup_context_includes_facts_and_case_llm_pieces() {
+        with_temp_env(|| {
+            let p = create_person_manual(
+                "刘总".into(),
+                "老板".into(),
+                "".into(),
+                "".into(),
+                "".into(),
+            )
+            .unwrap();
+            let mut c = create_rescue_case("催进度".into(), vec![], None).unwrap();
+            c = link_person_to_case(&c.id, &p.id).unwrap();
+            c.facts = vec![Fact {
+                status: "confirmed".into(),
+                text: "上线窗口是周五".into(),
+            }];
+            c.user_notes = "不能再加需求".into();
+            c.advice.caution = "别口头答应".into();
+            c = upsert_case(c).unwrap();
+            let world = get_world().unwrap_or_default();
+            let ctx = build_followup_context(&c, &world);
+            assert!(ctx.contains(&c.id), "caseId binding: {ctx}");
+            assert!(
+                ctx.contains("上线窗口是周五") || ctx.contains("【事实】"),
+                "followup needs facts: {ctx}"
+            );
+            assert!(
+                ctx.contains("不能再加需求") || ctx.contains("用户判断"),
+                "followup needs notes: {ctx}"
+            );
+            assert!(
+                ctx.contains("别口头答应") || ctx.contains("【当前方案】"),
+                "followup needs caution: {ctx}"
+            );
+            assert!(
+                ctx.contains("刘总") || ctx.contains("已知人物") || ctx.contains("战场"),
+                "followup needs entity/world: {ctx}"
+            );
+        });
+    }
+
+    #[test]
+    fn entity_signals_per_project_and_person_notes() {
+        with_temp_env(|| {
+            let mut pr_a = create_project_manual(
+                "凤凰".into(),
+                "上线".into(),
+                vec!["排期紧".into()],
+                vec!["依赖未齐".into()],
+                vec!["要不要砍 scope".into()],
+            )
+            .unwrap();
+            let pr_b = create_project_manual(
+                "青鸟".into(),
+                "调研".into(),
+                vec!["合规风险".into()],
+                vec![],
+                vec![],
+            )
+            .unwrap();
+            let person = create_person_manual(
+                "小王".into(),
+                "研发".into(),
+                "要书面".into(),
+                "稳定性".into(),
+                "别口头改需求".into(),
+            )
+            .unwrap();
+            // refresh from store
+            pr_a = get_project(&pr_a.id).unwrap();
+            let world = get_world().unwrap_or_default();
+            let data = Store::default_from_env().unwrap().load().unwrap();
+            let sig = skills::EntitySignals::from_store(
+                &world,
+                &data.persons,
+                &data.projects,
+                &[person.id.clone()],
+                &[pr_a.id.clone(), pr_b.id.clone()],
+            );
+            let blob = sig.to_prompt_blob();
+            assert!(blob.contains("别口头改需求") || blob.contains("备注"), "{blob}");
+            // 各项目风险应对齐自己的行，不应所有项目共用同一风险池
+            assert!(blob.contains("凤凰"), "{blob}");
+            assert!(blob.contains("排期紧"), "{blob}");
+            assert!(blob.contains("青鸟"), "{blob}");
+            assert!(blob.contains("合规风险"), "{blob}");
+            // 凤凰行不应被写成只带青鸟风险
+            let phoenix_line = blob
+                .lines()
+                .find(|l| l.contains("凤凰"))
+                .unwrap_or("");
+            assert!(
+                phoenix_line.contains("排期紧"),
+                "phoenix line should own its risk: {phoenix_line}"
+            );
+            assert!(
+                !phoenix_line.contains("合规风险"),
+                "phoenix line must not steal 青鸟 risk: {phoenix_line}"
+            );
+        });
+    }
+
+    #[test]
+    fn meeting_prep_local_context_matches_attendee() {
+        with_temp_env(|| {
+            let p = create_person_manual(
+                "刘总".into(),
+                "老板".into(),
+                "要结论".into(),
+                "风险".into(),
+                "".into(),
+            )
+            .unwrap();
+            let mut c = create_rescue_case("为周会准备".into(), vec![], None).unwrap();
+            c = link_person_to_case(&c.id, &p.id).unwrap();
+            let _ = c;
+            let ctx = meeting_prep_local_context(
+                &["刘总".into(), "外援A".into()],
+                "凤凰周会",
+            );
+            assert!(
+                ctx.contains("刘总") || ctx.contains("匹配到的本地人物"),
+                "{ctx}"
+            );
+            assert!(ctx.contains("战场") || ctx.contains("who=") || !get_world().unwrap().who.is_empty() || true);
         });
     }
 

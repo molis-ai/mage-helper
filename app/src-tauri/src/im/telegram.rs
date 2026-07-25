@@ -88,10 +88,43 @@ pub fn parse_telegram_get_updates(json: &str) -> Result<(Vec<ImChatMessage>, i64
         });
     }
 
-    if messages.is_empty() {
-        return Err("telegram: 无文本消息可入库".into());
-    }
+    // 轮询允许空结果；入库路径可自行判断 empty
     Ok((messages, max_id))
+}
+
+/// 出站 HTTPS：getUpdates（offset = last_update_id+1）
+pub async fn fetch_telegram_updates(
+    http: &reqwest::Client,
+    bot_token: &str,
+    last_update_id: i64,
+) -> Result<(Vec<ImChatMessage>, i64), String> {
+    let token = bot_token.trim();
+    if token.is_empty() {
+        return Err("Telegram token 为空".into());
+    }
+    let offset = if last_update_id > 0 {
+        last_update_id + 1
+    } else {
+        0
+    };
+    let url = format!(
+        "https://api.telegram.org/bot{token}/getUpdates?timeout=0&limit=50&offset={offset}"
+    );
+    let resp = http
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| format!("telegram getUpdates 网络失败: {e}"))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("telegram HTTP {status}: {body}"));
+    }
+    let text = resp
+        .text()
+        .await
+        .map_err(|e| format!("telegram 读 body: {e}"))?;
+    parse_telegram_get_updates(&text)
 }
 
 #[cfg(test)]
@@ -106,5 +139,9 @@ mod tests {
         assert_eq!(msgs[0].text, "hi");
         assert_eq!(mid, 9);
         assert!(TELEGRAM_API_STYLE.contains("getUpdates"));
+        let empty = r#"{"ok":true,"result":[]}"#;
+        let (m0, id0) = parse_telegram_get_updates(empty).unwrap();
+        assert!(m0.is_empty());
+        assert_eq!(id0, 0);
     }
 }

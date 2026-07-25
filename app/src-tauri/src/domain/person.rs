@@ -65,6 +65,45 @@ impl Person {
 pub struct PersonDetail {
     pub person: Person,
     pub related_cases: Vec<crate::domain::CaseSummary>,
+    /// 与本人物相关的关系边（含对端姓名）
+    #[serde(default)]
+    pub relations: Vec<PersonRelationView>,
+}
+
+/// 人物↔人物有向关系：from 对 to 的关系类型（如 汇报/平级/客户）
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonRelation {
+    pub id: String,
+    pub from_id: String,
+    pub to_id: String,
+    /// 汇报 | 平级 | 下属 | 客户 | 合作 | 其他
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub note: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// UI/详情用：关系 + 双方姓名
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonRelationView {
+    pub relation: PersonRelation,
+    pub from_name: String,
+    pub to_name: String,
+}
+
+impl PersonRelation {
+    pub fn involves(&self, person_id: &str) -> bool {
+        self.from_id == person_id || self.to_id == person_id
+    }
+
+    /// 同一对 (from,to) 只保留一条边（有向）
+    pub fn same_pair(&self, from_id: &str, to_id: &str) -> bool {
+        self.from_id == from_id && self.to_id == to_id
+    }
 }
 
 #[cfg(test)]

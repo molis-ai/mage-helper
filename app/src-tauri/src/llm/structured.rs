@@ -5,7 +5,7 @@ use crate::llm::entity_tools::{self, ToolContext, ToolExecResult};
 use crate::llm::skills::{self, SkillCard};
 use crate::llm::{openai_compat, CanonicalRequest, Message};
 use crate::secrets;
-use crate::state::{find_provider, is_minimax, normalize_model, PROVIDERS};
+use crate::state::{find_provider, normalize_model, PROVIDERS};
 use serde_json::json;
 
 const MAX_PARSE_RETRIES: u32 = 2;
@@ -188,43 +188,6 @@ where
     Err(classify_llm_error(&format!(
         "模型输出无法解析为结构化 JSON（重试 {MAX_PARSE_RETRIES} 次后仍失败）: {last_parse_err}"
     )))
-}
-
-/// 多轮 Tool 路径（Skill + 实体 CRUD）：
-/// 1) tools = load_skills + 实体/关系 tools
-/// 2) 模型 tool_call（或伪 JSON tool）→ 本地 execute → 回注
-/// 3) 达上限或已有 skill 详情且模型可结束 → 终局业务 JSON
-///
-/// `tool_ctx.allow_writes` 控制是否允许改实体；`case_id` 作为默认绑定目标。
-#[allow(dead_code)]
-pub async fn chat_structured_with_skill_tools<T, F>(
-    http: &reqwest::Client,
-    endpoint: &LlmEndpoint,
-    task_hint: &str,
-    final_format_system: &str,
-    user: &str,
-    temperature: f32,
-    max_tokens: u32,
-    parse: F,
-) -> Result<(T, String, Vec<&'static SkillCard>), String>
-where
-    F: Fn(&str) -> Result<T, String>,
-{
-    chat_structured_with_tools(
-        http,
-        endpoint,
-        task_hint,
-        final_format_system,
-        user,
-        temperature,
-        max_tokens,
-        &ToolContext {
-            case_id: None,
-            allow_writes: true,
-        },
-        parse,
-    )
-    .await
 }
 
 /// 带完整 ToolContext 的多轮编排（供 services 传入当前 case_id）
@@ -462,6 +425,7 @@ fn format_tool_note(
 }
 
 /// 供单测：对一组模拟 tool_calls 执行真实 entity_tools 并拼接回注文本
+#[cfg(test)]
 pub fn apply_tool_calls_for_test(
     ctx: &ToolContext,
     calls: &[(String, String)],
@@ -482,19 +446,6 @@ fn truncate(s: &str, max: usize) -> String {
         format!("{t}…")
     } else {
         t
-    }
-}
-
-#[allow(dead_code)]
-pub fn provider_label(id: &str) -> &'static str {
-    if is_minimax(id) {
-        if id.ends_with("-cn") {
-            "MiniMax 国内"
-        } else {
-            "MiniMax 国际"
-        }
-    } else {
-        "当前模型"
     }
 }
 

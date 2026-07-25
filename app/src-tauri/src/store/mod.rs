@@ -1,10 +1,15 @@
-//! Local JSON persistence under a configurable data directory.
+//! Local persistence：优先 SQLite，兼容 JSON 迁移。
+
+mod sqlite_store;
 
 use crate::domain::AppData;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 const DATA_FILE: &str = "mage_data.json";
+
+#[allow(unused_imports)]
+pub use sqlite_store::{db_path, json_path, load_sqlite, migrate_json_to_sqlite, save_sqlite};
 
 #[derive(Clone, Debug)]
 pub struct Store {
@@ -40,6 +45,17 @@ impl Store {
 
     pub fn load(&self) -> Result<AppData, String> {
         self.ensure_dir()?;
+        // 1) SQLite 优先
+        if let Some(data) = sqlite_store::load_sqlite(&self.root)? {
+            return Ok(data);
+        }
+        // 2) 尝试 JSON → SQLite 迁移
+        if sqlite_store::migrate_json_to_sqlite(&self.root)? {
+            if let Some(data) = sqlite_store::load_sqlite(&self.root)? {
+                return Ok(data);
+            }
+        }
+        // 3) 纯 JSON（迁移失败或仅有 JSON 读路径）
         let path = self.data_path();
         if !path.exists() {
             return Ok(AppData::default().with_default_ideas());
@@ -52,18 +68,39 @@ impl Store {
             serde_json::from_str(&raw).map_err(|e| format!("parse data: {e}"))?;
         if data.ideas.is_empty() {
             data.ideas = crate::domain::default_ideas();
+        } else {
+            merge_idea_tags_from_defaults(&mut data.ideas);
+            crate::domain::merge_missing_default_ideas(&mut data.ideas);
         }
         Ok(data)
     }
 
     pub fn save(&self, data: &AppData) -> Result<(), String> {
         self.ensure_dir()?;
+        // 主存 SQLite
+        sqlite_store::save_sqlite(&self.root, data)?;
+        // 兼容备份 JSON（双写，便于回滚/调试）
         let path = self.data_path();
         let tmp = path.with_extension("json.tmp");
         let raw = serde_json::to_string_pretty(data).map_err(|e| format!("serialize: {e}"))?;
         fs::write(&tmp, raw).map_err(|e| format!("write tmp: {e}"))?;
         fs::rename(&tmp, &path).map_err(|e| format!("rename data: {e}"))?;
         Ok(())
+    }
+}
+
+pub(crate) fn merge_idea_tags_from_defaults(ideas: &mut [crate::domain::Idea]) {
+    let defaults = crate::domain::default_ideas();
+    for idea in ideas.iter_mut() {
+        if !idea.who_tags.is_empty() || !idea.what_tags.is_empty() || !idea.situation_tags.is_empty()
+        {
+            continue;
+        }
+        if let Some(d) = defaults.iter().find(|d| d.id == idea.id) {
+            idea.who_tags = d.who_tags.clone();
+            idea.what_tags = d.what_tags.clone();
+            idea.situation_tags = d.situation_tags.clone();
+        }
     }
 }
 

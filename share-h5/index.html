@@ -166,6 +166,15 @@
             if (json.sit) document.getElementById('sit').textContent = json.sit;
             if (json.think) document.getElementById('think').textContent = json.think;
             if (json.sol) document.getElementById('sol').textContent = json.sol;
+            var tier = json.tier || '';
+            var sub = document.querySelector('.sub');
+            if (sub && tier) {
+              sub.textContent =
+                (tier === 'friends' || tier === 'friend'
+                  ? '仅好友档 · 更具体'
+                  : '可公开档 · 已脱敏') +
+                (json.id ? ' · ' + json.id : '');
+            }
           }
         }
         document.getElementById('skipGuide').addEventListener('click', function () {

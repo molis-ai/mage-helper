@@ -7,7 +7,8 @@ import {
   getWorld,
   listProviders,
   ocrImageToCase,
-  setStoredModel,
+  resolveModelForProvider,
+  setStoredModelForProvider,
   setStoredProvider,
   type ProviderInfo,
   type WorldProfile,
@@ -26,14 +27,20 @@ import { Cases } from './pages/Cases';
 import { People } from './pages/People';
 import { Projects } from './pages/Projects';
 import { Ideas } from './pages/Ideas';
-import { SettingsPage } from './pages/SettingsPage';
+import { SettingsPage, settingsSectionFromRoute } from './pages/SettingsPage';
 import { IdealMagePage } from './pages/IdealMagePage';
+import { CalendarPage } from './pages/CalendarPage';
 import { MageAvatar } from './components/MageAvatar';
 import { CommandPalette } from './components/CommandPalette';
+import {
+  peopleDetailIdFromRoute,
+  routeContentKey,
+} from './lib/routeKeys';
 import './App.css';
 
 const NAV_MAIN: { id: string; label: string; route: Route }[] = [
   { id: 'today', label: '今天', route: { name: 'today' } },
+  { id: 'calendar', label: '日历', route: { name: 'calendar' } },
   { id: 'cases', label: '事情', route: { name: 'cases' } },
   { id: 'people', label: '人物', route: { name: 'people' } },
   { id: 'projects', label: '项目', route: { name: 'projects' } },
@@ -41,23 +48,12 @@ const NAV_MAIN: { id: string; label: string; route: Route }[] = [
   { id: 'idealMage', label: '你心目中的马哥', route: { name: 'idealMage' } },
 ];
 
-/** 仅在页面身份变化时 remount，避免连点「今天」或列表↔详情误刷整页导致「点了没反应」。 */
-function routeContentKey(route: Route): string {
-  switch (route.name) {
-    case 'case':
-      return `case:${route.id}`;
-    case 'peopleDetail':
-      return `people:${route.id}:${route.fromCaseId || ''}`;
-    case 'projectsDetail':
-      return `projects:${route.id}:${route.fromCaseId || ''}`;
-    case 'ideasDetail':
-      return `ideas:${route.id}`;
-    case 'rescue':
-      return `rescue:${route.prefill || ''}`;
-    default:
-      return route.name;
-  }
-}
+/** 系统区：与主导航平铺，缩短设置路径 */
+const NAV_SYSTEM: { id: string; label: string; route: Route }[] = [
+  { id: 'settingsModels', label: '模型设定', route: { name: 'settingsModels' } },
+  { id: 'settingsIm', label: 'IM 对接', route: { name: 'settingsIm' } },
+  { id: 'settingsMore', label: '更多设置', route: { name: 'settingsMore' } },
+];
 
 function isEditableTarget(t: EventTarget | null): boolean {
   if (!(t instanceof HTMLElement)) return false;
@@ -92,8 +88,16 @@ function App() {
         if (preferred && !currentHasKey) {
           setActiveProvider(preferred.id);
           setStoredProvider(preferred.id);
-          setActiveModel(preferred.default_model);
-          setStoredModel(preferred.default_model);
+          const m = resolveModelForProvider(preferred.id, preferred.default_model);
+          if (m) {
+            setActiveModel(m);
+            setStoredModelForProvider(preferred.id, m);
+          }
+        } else {
+          const pid = getStoredProvider();
+          const cat = list.find((p) => p.id === pid)?.default_model;
+          const m = resolveModelForProvider(pid, cat);
+          if (m) setActiveModel(m);
         }
         const w = await getWorld();
         setWorld(w);
@@ -167,15 +171,16 @@ function App() {
         return;
       }
       try {
+        flashCapture('正在识别截图…（有 Key 走视觉模型）');
         const b64 = await fileToBase64(file);
-        await ocrImageToCase(caseId, b64, 'image');
+        await ocrImageToCase(caseId, b64, 'image', activeProvider, activeModel);
         setMaterialBump((n) => n + 1);
-        flashCapture('图片已识别并写入材料');
+        flashCapture('✓ 图片已识别并写入当前事情材料');
       } catch (e) {
-        flashCapture(`图片识别失败（可继续纯文字拆局）：${e}`);
+        flashCapture(`图片识别失败（事情保留，可粘贴文字继续）：${e}`);
       }
     },
-    [route],
+    [route, activeProvider, activeModel],
   );
 
   useEffect(() => {
@@ -251,8 +256,15 @@ function App() {
     if (route.name === 'peopleDetail') return id === 'people';
     if (route.name === 'projectsDetail') return id === 'projects';
     if (route.name === 'ideasDetail') return id === 'ideas';
+    if (route.name === 'settings') return id === 'settingsModels';
     return route.name === id;
   };
+
+  const isSettingsRoute =
+    route.name === 'settings' ||
+    route.name === 'settingsModels' ||
+    route.name === 'settingsIm' ||
+    route.name === 'settingsMore';
 
   const activePreset = providers.find((p) => p.id === activeProvider);
   const keyReady = activePreset?.has_key ?? false;
@@ -329,6 +341,20 @@ function App() {
               {item.label}
             </button>
           ))}
+          <div className="nav-section-label" aria-hidden>
+            系统
+          </div>
+          {NAV_SYSTEM.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={navActive(item.id) ? 'nav-item active' : 'nav-item'}
+              data-nav={item.id}
+              onClick={() => navigate(item.route)}
+            >
+              {item.label}
+            </button>
+          ))}
         </nav>
         <div className="nav-foot">
           <div className={keyReady ? 'ok' : 'warn'}>
@@ -343,14 +369,6 @@ function App() {
           >
             搜索 ⌘K
           </button>
-          <button
-            type="button"
-            className={navActive('settings') ? 'nav-item active' : 'nav-item'}
-            style={{ marginTop: 8, fontSize: 12, padding: '6px 10px' }}
-            onClick={() => navigate({ name: 'settings' })}
-          >
-            设置 · BYOK
-          </button>
         </div>
       </aside>
 
@@ -360,8 +378,12 @@ function App() {
             <MageAvatar size={28} mood="smirk" className="sm" />
             <span>
               还没配 API Key —— 照样能拆局（离线馊主意）。要更聪明请到
-              <button type="button" className="linkish" onClick={() => navigate({ name: 'settings' })}>
-                设置
+              <button
+                type="button"
+                className="linkish"
+                onClick={() => navigate({ name: 'settingsModels' })}
+              >
+                模型设定
               </button>
               贴上你的 Key。
             </span>
@@ -381,9 +403,17 @@ function App() {
           {route.name === 'today' && (
             <Today provider={activeProvider} model={activeModel} navigate={navigate} />
           )}
+          {route.name === 'calendar' && (
+            <CalendarPage
+              provider={activeProvider}
+              model={activeModel}
+              navigate={navigate}
+            />
+          )}
           {route.name === 'rescue' && (
             <Rescue
               prefill={route.prefill}
+              ideaId={route.ideaId}
               provider={activeProvider}
               model={activeModel}
               navigate={navigate}
@@ -399,27 +429,27 @@ function App() {
             />
           )}
           {route.name === 'cases' && <Cases navigate={navigate} />}
-          {route.name === 'people' && <People navigate={navigate} />}
-          {route.name === 'peopleDetail' && (
+          {(route.name === 'people' || route.name === 'peopleDetail') && (
             <People
-              detailId={route.id}
-              fromCaseId={route.fromCaseId}
-              fromTitle={route.fromTitle}
+              detailId={peopleDetailIdFromRoute(route)}
+              fromCaseId={route.name === 'peopleDetail' ? route.fromCaseId : undefined}
+              fromTitle={route.name === 'peopleDetail' ? route.fromTitle : undefined}
               navigate={navigate}
             />
           )}
-          {route.name === 'projects' && <Projects navigate={navigate} />}
-          {route.name === 'projectsDetail' && (
+          {(route.name === 'projects' || route.name === 'projectsDetail') && (
             <Projects
-              detailId={route.id}
-              fromCaseId={route.fromCaseId}
-              fromTitle={route.fromTitle}
+              detailId={route.name === 'projectsDetail' ? route.id : undefined}
+              fromCaseId={route.name === 'projectsDetail' ? route.fromCaseId : undefined}
+              fromTitle={route.name === 'projectsDetail' ? route.fromTitle : undefined}
               navigate={navigate}
             />
           )}
-          {route.name === 'ideas' && <Ideas navigate={navigate} />}
-          {route.name === 'ideasDetail' && (
-            <Ideas detailId={route.id} navigate={navigate} />
+          {(route.name === 'ideas' || route.name === 'ideasDetail') && (
+            <Ideas
+              detailId={route.name === 'ideasDetail' ? route.id : undefined}
+              navigate={navigate}
+            />
           )}
           {route.name === 'idealMage' && (
             <IdealMagePage
@@ -428,14 +458,16 @@ function App() {
               }}
             />
           )}
-          {route.name === 'settings' && (
+          {isSettingsRoute && (
             <SettingsPage
+              section={settingsSectionFromRoute(route.name)}
+              navigate={navigate}
               onProvidersChange={(list, id, model) => {
                 setProviders(list);
                 setActiveProvider(id);
                 setStoredProvider(id);
                 setActiveModel(model);
-                setStoredModel(model);
+                if (model) setStoredModelForProvider(id, model);
               }}
               onWorldChange={(w) => {
                 setWorld(w);

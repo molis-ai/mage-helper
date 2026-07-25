@@ -21,11 +21,26 @@ export type SearchCatalog = {
 const ACTIONS: { id: string; title: string; keywords: string[] }[] = [
   { id: 'action:rescue', title: '救个急', keywords: ['救', '急', '新建', '破事', 'rescue', 'new'] },
   { id: 'action:today', title: '今天', keywords: ['今天', 'today', '队列'] },
+  { id: 'action:calendar', title: '日历', keywords: ['日历', 'calendar', '会议', '日程'] },
   { id: 'action:cases', title: '事情列表', keywords: ['事情', '列表', 'cases'] },
   { id: 'action:people', title: '人物', keywords: ['人物', '人', 'people'] },
   { id: 'action:projects', title: '项目', keywords: ['项目', 'projects'] },
   { id: 'action:ideas', title: '主意库', keywords: ['主意', 'ideas'] },
-  { id: 'action:settings', title: '设置 · BYOK', keywords: ['设置', 'key', 'settings', 'byok'] },
+  {
+    id: 'action:settingsModels',
+    title: '模型设定',
+    keywords: ['设置', 'key', 'settings', 'byok', '模型', 'api'],
+  },
+  {
+    id: 'action:settingsIm',
+    title: 'IM 对接',
+    keywords: ['im', '飞书', 'telegram', 'slack', '机器人', '对接', '连接器'],
+  },
+  {
+    id: 'action:settingsMore',
+    title: '更多设置',
+    keywords: ['出域', '审计', '三问', '隐私', '更多设置'],
+  },
   { id: 'action:idealMage', title: '你心目中的马哥', keywords: ['马哥', '语气', '风格', 'tone'] },
 ];
 

@@ -26,7 +26,7 @@ const MOOD_ALT: Record<MageMood, string> = {
   guide: '马哥 · 指点',
 };
 
-export function mageSrc(mood: MageMood = 'idle', small = false): string {
+function mageSrc(mood: MageMood = 'idle', small = false): string {
   const base = MOOD_SRC[mood] || MOOD_SRC.idle;
   if (!small) return base;
   // thumbs: mage-N-sm.jpg

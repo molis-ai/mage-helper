@@ -142,48 +142,6 @@ pub fn parse_share_json(raw: &str) -> Result<(String, String, String), String> {
     Ok((sit, think, sol))
 }
 
-#[allow(dead_code)]
-pub fn parse_person_candidates_json(raw: &str) -> Result<Vec<PersonCandidate>, String> {
-    let blob = extract_json_blob(raw);
-    let v: Value =
-        serde_json::from_str(blob).map_err(|e| format!("candidates JSON invalid: {e}"))?;
-    // accept { "candidates": [...] } or bare array
-    let arr = if let Some(a) = v.get("candidates").and_then(|x| x.as_array()) {
-        a.clone()
-    } else if let Some(a) = v.as_array() {
-        a.clone()
-    } else {
-        return Ok(Vec::new());
-    };
-    let mut out = Vec::new();
-    for item in arr {
-        let name = item
-            .get("name")
-            .and_then(|x| x.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        if name.is_empty() {
-            continue;
-        }
-        out.push(PersonCandidate {
-            name,
-            role_hint: item
-                .get("roleHint")
-                .or_else(|| item.get("role_hint"))
-                .and_then(|x| x.as_str())
-                .unwrap_or("")
-                .to_string(),
-            note: item
-                .get("note")
-                .and_then(|x| x.as_str())
-                .unwrap_or("")
-                .to_string(),
-        });
-    }
-    Ok(out)
-}
-
 /// Offline heuristic analysis when no API key / for tests.
 pub fn offline_analyze(input: &str, material_texts: &[String]) -> AnalysisResult {
     let blob = format!("{input}\n{}", material_texts.join("\n"));
@@ -240,6 +198,8 @@ pub fn offline_analyze(input: &str, material_texts: &[String]) -> AnalysisResult
     }
 }
 
+/// 离线兜底建议（单测与 services 离线路径断言用；线上走 skills::offline_advice_from_skills）
+#[cfg(test)]
 pub fn offline_advice(goal: &str, input: &str) -> Advice {
     let g = if goal.trim().is_empty() {
         "推进这件事"

@@ -14,7 +14,7 @@ import {
 } from '../lib/ipc';
 import { MageAvatar } from '../components/MageAvatar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { Btn, StatusLabel } from '../components/ui';
+import { Btn, Select, StatusLabel } from '../components/ui';
 import type { Route } from '../lib/types';
 
 type Pane = 'empty' | 'create' | 'detail';
@@ -474,14 +474,14 @@ export function Projects({
                     ))}
                   </ul>
                   <div className="reply-bar" style={{ marginTop: 10 }}>
-                    <select value={linkCaseId} onChange={(e) => setLinkCaseId(e.target.value)}>
+                    <Select size="sm" value={linkCaseId} onChange={(e) => setLinkCaseId(e.target.value)}>
                       <option value="">挂到事情…</option>
                       {allCases.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.title}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                     <Btn
                       size="sm"
                       disabled={!linkCaseId || acting}

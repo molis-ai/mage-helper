@@ -3,17 +3,20 @@ import { analyzeCase, createRescueCase, generateAdvice } from '../lib/ipc';
 import type { Material, Route } from '../lib/types';
 import { MageAvatar, MageBubble } from '../components/MageAvatar';
 import { Btn, Sticker } from '../components/ui';
+import { speakerParsedTag } from '../lib/speakerLabel';
 
 const CHIPS = ['被催', '要汇报', '被怼', '推不动', '会前慌', '跟进没回'];
 const PHASES = ['读材料', '对人盘局', '找冲突', '出可抄方案'];
 
 export function Rescue({
   prefill,
+  ideaId,
   provider,
   model,
   navigate,
 }: {
   prefill?: string;
+  ideaId?: string;
   provider: string;
   model: string | null;
   navigate: (r: Route) => void;
@@ -46,11 +49,11 @@ export function Rescue({
           id: `mat-${Date.now()}`,
           kind: 'chat',
           raw: paste.trim(),
-          parsed: speaker || 'unlabeled',
+          parsed: speakerParsedTag(speaker || 'unlabeled'),
           localOnly: true,
         });
       }
-      const draft = await createRescueCase(input.trim(), materials, chip);
+      const draft = await createRescueCase(input.trim(), materials, chip, ideaId || null);
       setPhaseIdx(1);
       let c = await analyzeCase(draft.id, provider, model);
       setPhaseIdx(2);
@@ -139,18 +142,22 @@ export function Rescue({
           ) : (
             <span className="muted small">大段粘贴自动当材料，不塞单行框</span>
           )}
-          <div className="chip-grid" style={{ margin: 0 }}>
+          <div className="chip-grid" style={{ margin: 0 }} data-testid="speaker-role-chips">
             <button
               type="button"
               className={speaker === 'me' ? 'chip active' : 'chip'}
+              data-testid="speaker-me"
               onClick={() => setSpeaker(speaker === 'me' ? '' : 'me')}
+              disabled={busy}
             >
               主要是我
             </button>
             <button
               type="button"
               className={speaker === 'other' ? 'chip active' : 'chip'}
+              data-testid="speaker-other"
               onClick={() => setSpeaker(speaker === 'other' ? '' : 'other')}
+              disabled={busy}
             >
               主要是对方
             </button>

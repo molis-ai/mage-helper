@@ -2,23 +2,30 @@ import { useEffect, useState } from 'react';
 import {
   createPersonManual,
   deletePerson,
+  deletePersonRelation,
   getPersonDetail,
   listCases,
   linkPersonToCase,
+  listPersonRelations,
   listPersons,
   unlinkPersonFromCase,
   upsertPerson,
+  upsertPersonRelation,
   type Case,
   type Person,
   type PersonDetail,
+  type PersonRelationView,
 } from '../lib/ipc';
 import { MageAvatar } from '../components/MageAvatar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { Btn, Pill, StatusLabel } from '../components/ui';
+import { RelationGraphView } from '../components/RelationGraphView';
+import { Btn, Pill, Select, StatusLabel } from '../components/ui';
 import type { Route } from '../lib/types';
 
 /** 右栏：空态 | 新建表单 | 详情 */
 type Pane = 'empty' | 'create' | 'detail';
+
+const RELATION_KINDS = ['汇报', '平级', '下属', '客户', '合作', '其他'];
 
 export function People({
   detailId,
@@ -52,6 +59,22 @@ export function People({
   const [saving, setSaving] = useState(false);
   const [acting, setActing] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Person | null>(null);
+  const [graphAll, setGraphAll] = useState<PersonRelationView[]>([]);
+  const [relToId, setRelToId] = useState('');
+  const [relKind, setRelKind] = useState('汇报');
+  const [relNote, setRelNote] = useState('');
+  /** 关系全图：浮层展示，不挤占列表+详情高度 */
+  const [showGraph, setShowGraph] = useState(false);
+  /** 关系图按人物过滤；空=全部 */
+  const [graphFilterId, setGraphFilterId] = useState('');
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+
+  /** null = 全部人物；传 id 才按人过滤（勿用 || 以免 null 落到 detailId） */
+  const openGraph = (filterPersonId?: string | null) => {
+    setGraphFilterId(filterPersonId ?? '');
+    setSelectedEdgeId(null);
+    setShowGraph(true);
+  };
 
   const pane: Pane = forceCreate ? 'create' : detailId ? 'detail' : 'empty';
 
@@ -68,8 +91,17 @@ export function People({
     }
   };
 
+  const refreshGraph = async () => {
+    try {
+      setGraphAll(await listPersonRelations(null));
+    } catch {
+      setGraphAll([]);
+    }
+  };
+
   useEffect(() => {
     refreshList();
+    refreshGraph();
   }, []);
 
   useEffect(() => {
@@ -206,17 +238,103 @@ export function People({
       <header className="page-header entity-header">
         <div>
           <h1>人物</h1>
-          <p className="sub">左侧列表 · 右侧新建或详情</p>
+          <p className="sub">左侧列表 · 右侧画像 · 关系在详情维护，全图单独打开不占高度</p>
         </div>
-        <Btn size="sm" variant="primary" onClick={goCreate}>
-          + 新建
-        </Btn>
+        <div className="row-actions" style={{ marginTop: 0 }}>
+          <Btn size="sm" variant="ghost" onClick={() => openGraph(null)} data-testid="open-relation-graph">
+            关系全图
+            {graphAll.length > 0 ? ` · ${graphAll.length}` : ''}
+          </Btn>
+          <Btn size="sm" variant="primary" onClick={goCreate}>
+            + 新建
+          </Btn>
+        </div>
       </header>
 
       {ok && <div className="banner">✓ {ok}</div>}
       {err && <div className="error">{err}</div>}
 
-      <div className="master-detail">
+      {/* 关系全图：浮层，不挤压 master-detail */}
+      {showGraph && (
+        <div
+          className="relation-graph-overlay"
+          data-testid="person-relation-graph"
+          role="dialog"
+          aria-modal="true"
+          aria-label="人物关系全图"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShowGraph(false);
+          }}
+        >
+          <div className="panel relation-graph-sheet">
+            <div className="relation-graph-sheet-head">
+              <div>
+                <h2 style={{ margin: 0 }}>人物关系全图</h2>
+                <p className="muted small" style={{ fontWeight: 600, margin: '4px 0 0' }}>
+                  点节点/边在图内高亮并同步右侧详情，不关全图 · 仅「关闭」退出
+                </p>
+              </div>
+              <Btn size="sm" variant="ghost" onClick={() => setShowGraph(false)}>
+                关闭
+              </Btn>
+            </div>
+            <div className="relation-filter-row" data-testid="relation-filter">
+              <Select
+                label="按人物过滤"
+                size="sm"
+                value={graphFilterId}
+                onChange={(e) => {
+                  setGraphFilterId(e.target.value);
+                  setSelectedEdgeId(null);
+                }}
+              >
+                <option value="">全部人物</option>
+                {persons.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            {persons.length === 0 ? (
+              <p className="muted">先建几个人物，再连线。</p>
+            ) : (
+              <RelationGraphView
+                persons={persons}
+                relations={graphAll}
+                filterPersonId={graphFilterId}
+                focusPersonId={detailId}
+                selectedEdgeId={selectedEdgeId}
+                acting={acting}
+                onSelectEdge={setSelectedEdgeId}
+                onOpenPerson={(id) => {
+                  // 只改路由 detailId；App 对 people|peopleDetail 共用 content key「people」
+                  // → 不 remount，showGraph 保持打开（见 lib/routeKeys.ts）
+                  setForceCreate(false);
+                  setGraphFilterId(id);
+                  navigate({ name: 'peopleDetail', id, fromCaseId, fromTitle });
+                }}
+                onDeleteEdge={async (id) => {
+                  setActing(true);
+                  try {
+                    await deletePersonRelation(id);
+                    await refreshGraph();
+                    if (detailId) setDetail(await getPersonDetail(detailId));
+                    setSelectedEdgeId(null);
+                    flashOk('已删除关系');
+                  } catch (e) {
+                    setErr(String(e));
+                  } finally {
+                    setActing(false);
+                  }
+                }}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="master-detail people-master-detail">
         <aside className="master-col">
           <div className="panel master-col-panel">
             <div className="master-col-head">
@@ -330,7 +448,7 @@ export function People({
                 <div>
                   <h2 className="detail-title">{detail.person.name}</h2>
                   <p className="muted small" style={{ margin: '2px 0 0' }}>
-                    合作 · 状态 · 依据 · 关联事情
+                    合作 · 状态 · 人物关系 · 关联事情
                   </p>
                 </div>
               </div>
@@ -363,6 +481,110 @@ export function People({
                       <li key={i}>{u}</li>
                     ))}
                   </ul>
+                </div>
+
+                <div className="detail-block relations-block" data-testid="person-relations-editor">
+                  <div className="relations-block-head">
+                    <h3>人物关系</h3>
+                    <Btn
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => openGraph(detail.person.id)}
+                    >
+                      在全图中看
+                    </Btn>
+                  </div>
+                  <p className="muted small" style={{ fontWeight: 600, marginBottom: 8 }}>
+                    有向：当前人物 → 对方。维护在此；全貌点「关系全图」。
+                  </p>
+                  {(detail.relations || []).length === 0 ? (
+                    <p className="muted">暂无关系边</p>
+                  ) : (
+                    <ul className="relation-edge-list">
+                      {(detail.relations || []).map((v) => (
+                        <li key={v.relation.id}>
+                          <span>
+                            <b>{v.fromName}</b> → <b>{v.toName}</b> · {v.relation.kind}
+                            {v.relation.note ? `（${v.relation.note}）` : ''}
+                          </span>
+                          <Btn
+                            size="sm"
+                            variant="ghost"
+                            disabled={acting}
+                            onClick={async () => {
+                              setActing(true);
+                              setErr(null);
+                              try {
+                                await deletePersonRelation(v.relation.id);
+                                setDetail(await getPersonDetail(detail.person.id));
+                                await refreshGraph();
+                                flashOk('已删除关系');
+                              } catch (e) {
+                                setErr(String(e));
+                              } finally {
+                                setActing(false);
+                              }
+                            }}
+                          >
+                            删除
+                          </Btn>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="relation-add-form">
+                    <Select size="sm" value={relToId} onChange={(e) => setRelToId(e.target.value)}>
+                      <option value="">对方是…</option>
+                      {persons
+                        .filter((p) => p.id !== detail.person.id)
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                            {p.roleHint ? `（${p.roleHint}）` : ''}
+                          </option>
+                        ))}
+                    </Select>
+                    <Select size="sm" value={relKind} onChange={(e) => setRelKind(e.target.value)}>
+                      {RELATION_KINDS.map((k) => (
+                        <option key={k} value={k}>
+                          {k}
+                        </option>
+                      ))}
+                    </Select>
+                    <input
+                      placeholder="备注（可选）"
+                      value={relNote}
+                      onChange={(e) => setRelNote(e.target.value)}
+                    />
+                    <Btn
+                      size="sm"
+                      variant="primary"
+                      disabled={!relToId || acting}
+                      onClick={async () => {
+                        setActing(true);
+                        setErr(null);
+                        try {
+                          await upsertPersonRelation(
+                            detail.person.id,
+                            relToId,
+                            relKind,
+                            relNote.trim() || null,
+                          );
+                          setRelToId('');
+                          setRelNote('');
+                          setDetail(await getPersonDetail(detail.person.id));
+                          await refreshGraph();
+                          flashOk('关系已保存');
+                        } catch (e) {
+                          setErr(String(e));
+                        } finally {
+                          setActing(false);
+                        }
+                      }}
+                    >
+                      添加/更新关系
+                    </Btn>
+                  </div>
                 </div>
 
                 <div className="detail-block relations-block">
@@ -408,14 +630,14 @@ export function People({
                     ))}
                   </ul>
                   <div className="reply-bar" style={{ marginTop: 10 }}>
-                    <select value={linkCaseId} onChange={(e) => setLinkCaseId(e.target.value)}>
+                    <Select size="sm" value={linkCaseId} onChange={(e) => setLinkCaseId(e.target.value)}>
                       <option value="">挂到事情…</option>
                       {allCases.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.title}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                     <Btn
                       size="sm"
                       disabled={!linkCaseId || acting}

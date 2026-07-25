@@ -78,6 +78,8 @@ export interface Case {
   pipelineNote?: string;
   /** 用户对手头这件事的主观判断/需求 */
   userNotes?: string;
+  /** 主意库方法参考 id */
+  ideaId?: string | null;
 }
 
 export interface PersonEnrichItem {
@@ -135,9 +137,26 @@ export interface CaseSummary {
   updatedAt: string;
 }
 
+export interface PersonRelation {
+  id: string;
+  fromId: string;
+  toId: string;
+  kind: string;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PersonRelationView {
+  relation: PersonRelation;
+  fromName: string;
+  toName: string;
+}
+
 export interface PersonDetail {
   person: Person;
   relatedCases: CaseSummary[];
+  relations?: PersonRelationView[];
 }
 
 export interface Project {
@@ -168,6 +187,9 @@ export interface Idea {
   signal?: string;
   doSteps?: string[];
   caution?: string;
+  whoTags?: string[];
+  whatTags?: string[];
+  situationTags?: string[];
 }
 
 export interface ShareSnapshot {
@@ -195,6 +217,12 @@ export interface TodayDashboard {
   ideaOfDay: Idea | null;
   meetingCases?: Case[];
   projectRiskHints?: string[];
+  /** 待确认人物角标数 */
+  pendingPersonCount?: number;
+  /** 等待过久的 case id */
+  waitingStaleIds?: string[];
+  /** 空主队列文案 */
+  emptyActionCopy?: string;
 }
 
 export interface CalendarEvent {
@@ -202,9 +230,49 @@ export interface CalendarEvent {
   title: string;
   start: string;
   end: string;
-  meeting_url: string | null;
+  meeting_url?: string | null;
+  meetingUrl?: string | null;
   attendees: string[];
   location: string | null;
+  sourceId?: string;
+  source_id?: string;
+  sourceLabel?: string;
+  source_label?: string;
+  description?: string | null;
+  allDay?: boolean;
+}
+
+export interface CalendarEventInput {
+  title: string;
+  start: string;
+  end: string;
+  location?: string | null;
+  meetingUrl?: string | null;
+  attendees?: string[];
+  description?: string | null;
+  allDay?: boolean;
+}
+
+export interface CalendarSourceStatus {
+  id: string;
+  label: string;
+  enabled: boolean;
+  hasCredentials?: boolean;
+  has_credentials?: boolean;
+  connected: boolean;
+  capabilities: {
+    canList?: boolean;
+    can_list?: boolean;
+    canCreate?: boolean;
+    can_create?: boolean;
+    canUpdate?: boolean;
+    can_update?: boolean;
+    canDelete?: boolean;
+    can_delete?: boolean;
+  };
+  lastError?: string;
+  last_error?: string;
+  note: string;
 }
 
 export interface ProviderInfo {
@@ -212,13 +280,16 @@ export interface ProviderInfo {
   name: string;
   base_url: string;
   default_model: string;
+  /** 设置页模型说明（后端 provider_model_hint） */
+  model_hint?: string;
   has_key: boolean;
 }
 
 export type Route =
   | { name: 'onboarding' }
   | { name: 'today' }
-  | { name: 'rescue'; prefill?: string }
+  | { name: 'calendar' }
+  | { name: 'rescue'; prefill?: string; ideaId?: string }
   | { name: 'cases' }
   | { name: 'case'; id: string; from?: string }
   | { name: 'people' }
@@ -228,4 +299,8 @@ export type Route =
   | { name: 'ideas' }
   | { name: 'ideasDetail'; id: string }
   | { name: 'idealMage' }
-  | { name: 'settings' };
+  /** @deprecated 使用 settingsModels；兼容旧跳转 */
+  | { name: 'settings' }
+  | { name: 'settingsModels' }
+  | { name: 'settingsIm' }
+  | { name: 'settingsMore' };

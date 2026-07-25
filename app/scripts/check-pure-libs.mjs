@@ -26,6 +26,57 @@ import assert from 'node:assert/strict';
 import { filterCommandHits, scoreMatch } from './src/lib/commandSearch.ts';
 import { shouldCaptureText, materialFromCapturedText, dispositionForCapture } from './src/lib/captureMaterial.ts';
 import { busyStageLabel, isBusyVisible } from './src/lib/busyStage.ts';
+import { speakerParsedTag, speakerLabelZh } from './src/lib/speakerLabel.ts';
+import { formatWaitingAgeLabel, isWaitingStale, waitingAgeHours } from './src/lib/waitingAge.ts';
+import {
+  graphStaysOpenAcrossPersonNav,
+  peopleDetailIdFromRoute,
+  routeContentKey,
+} from './src/lib/routeKeys.ts';
+import {
+  datetimeLocalToIso,
+  formatDatetimeLocal,
+  isoToDatetimeLocal,
+} from './src/lib/datetimeLocal.ts';
+
+// datetime-local：本地墙钟 roundtrip（不走 toISOString().slice 错时区）
+{
+  const d = new Date(2026, 6, 25, 10, 30, 0, 0); // local July 25 10:30
+  const local = formatDatetimeLocal(d);
+  assert.equal(local, '2026-07-25T10:30');
+  const iso = datetimeLocalToIso(local);
+  const back = isoToDatetimeLocal(iso);
+  assert.equal(back, '2026-07-25T10:30', 'edit roundtrip must keep wall clock');
+  // 禁止 UTC slice 陷阱：对东八区 10:30 本地，UTC slice 会变成 02:30
+  const wrongUtcSlice = d.toISOString().slice(0, 16);
+  assert.notEqual(local, wrongUtcSlice, 'must not use UTC slice as datetime-local');
+}
+
+// 关系全图点人：people → peopleDetail 必须同 content key，showGraph 才不丢
+assert.equal(routeContentKey({ name: 'people' }), 'people');
+assert.equal(routeContentKey({ name: 'peopleDetail', id: 'p1' }), 'people');
+assert.equal(routeContentKey({ name: 'peopleDetail', id: 'p2' }), 'people');
+assert.equal(routeContentKey({ name: 'peopleDetail', id: 'p1' }), routeContentKey({ name: 'peopleDetail', id: 'p2' }));
+assert.equal(peopleDetailIdFromRoute({ name: 'people' }), undefined);
+assert.equal(peopleDetailIdFromRoute({ name: 'peopleDetail', id: 'p9' }), 'p9');
+assert.equal(
+  graphStaysOpenAcrossPersonNav(
+    routeContentKey({ name: 'people' }),
+    routeContentKey({ name: 'peopleDetail', id: 'p1' }),
+    true,
+  ),
+  true,
+);
+// 旧错误 key 形态不得再出现（含 person id 会 remount）
+assert.equal(routeContentKey({ name: 'peopleDetail', id: 'p1' }).includes('p1'), false);
+
+assert.equal(speakerParsedTag('me'), 'speaker:me');
+assert.equal(speakerParsedTag('对方'), 'speaker:other');
+assert.equal(speakerLabelZh('speaker:me'), '主要是我');
+assert.equal(waitingAgeHours('2026-07-25T10:00:00Z', Date.parse('2026-07-25T12:00:00Z')), 2);
+assert.equal(isWaitingStale(2), false);
+assert.equal(isWaitingStale(24), true);
+assert.ok(formatWaitingAgeLabel(2).includes('2'));
 
 assert.ok(scoreMatch('刘总', '刘总催进度') >= 50);
 assert.ok(scoreMatch('凤凰', '凤凰项目', '目标') >= 50);

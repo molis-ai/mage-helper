@@ -3,10 +3,17 @@
 //! 设计对齐 `IM_CONNECTOR_RESEARCH.md`：
 //! - 默认关闭；token 走钥匙串
 //! - 只读 / 转发入库，不主动向群发话术
-//! - 适配器：Telegram long-poll、飞书企业自建应用事件、通用转发
+//! - 适配器：Telegram、飞书、Slack Events、通用转发
 
+mod daemon;
 mod feishu;
+mod slack;
 mod telegram;
+
+pub use daemon::{
+    set_wanted as daemon_set_wanted, status as daemon_status, tick_resident, DaemonStatus,
+    DaemonTickResult,
+};
 
 use crate::domain::{ImSettings, Material};
 use crate::secrets;
@@ -17,11 +24,14 @@ use serde::{Deserialize, Serialize};
 pub use feishu::{
     parse_feishu_receive_event, probe_feishu_credentials, FEISHU_API_STYLE, FEISHU_SETUP_HINT,
 };
+pub use slack::{parse_slack_event, probe_slack_bot_token, SLACK_API_STYLE, SLACK_SETUP_HINT};
 pub use telegram::{parse_telegram_get_updates, TELEGRAM_API_STYLE};
 
 const SECRET_TELEGRAM: &str = "im.telegram";
 const SECRET_FEISHU_APP_ID: &str = "im.feishu.app_id";
 const SECRET_FEISHU_APP_SECRET: &str = "im.feishu.app_secret";
+const SECRET_SLACK_BOT: &str = "im.slack.bot_token";
+const SECRET_SLACK_APP: &str = "im.slack.app_token";
 const SECRET_GENERIC: &str = "im.token";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -43,6 +53,9 @@ pub struct ImStatus {
     /// 飞书：是否同时具备 App ID + Secret
     #[serde(default)]
     pub has_feishu_creds: bool,
+    /// Slack：是否有 Bot Token
+    #[serde(default)]
+    pub has_slack_creds: bool,
     pub last_update_id: i64,
     pub last_ingest_note: String,
     /// 人类可读说明
@@ -50,6 +63,9 @@ pub struct ImStatus {
     /// 飞书开放平台配置步骤（UI 展示）
     #[serde(default)]
     pub feishu_setup_hint: String,
+    /// Slack 配置步骤
+    #[serde(default)]
+    pub slack_setup_hint: String,
 }
 
 // Note: camelCase → hasToken, lastUpdateId, lastIngestNote, authHint
@@ -90,12 +106,31 @@ pub fn save_token(adapter: &str, token: &str) -> Result<(), String> {
     let key = match adapter {
         "telegram" => SECRET_TELEGRAM,
         "feishu" => SECRET_FEISHU_APP_SECRET, // 单字段时当 secret；优先用 save_feishu_creds
+        "slack" => SECRET_SLACK_BOT,
         _ => SECRET_GENERIC,
     };
     secrets::save_key(key, token.trim())?;
     let mut s = get_settings().unwrap_or_default();
     s.adapter = adapter.to_string();
     s.last_ingest_note = format!("已保存 {adapter} 凭证到系统钥匙串（未自动开启拉取）");
+    let _ = save_settings(s);
+    Ok(())
+}
+
+/// Slack：Bot Token (xoxb-) 必填；App-Level Token (xapp-) 可选（Socket Mode）
+pub fn save_slack_creds(bot_token: &str, app_token: Option<&str>) -> Result<(), String> {
+    let bot = bot_token.trim();
+    if bot.is_empty() {
+        return Err("Slack Bot Token 不能为空".into());
+    }
+    secrets::save_key(SECRET_SLACK_BOT, bot)?;
+    if let Some(app) = app_token.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        secrets::save_key(SECRET_SLACK_APP, app)?;
+    }
+    let mut s = get_settings().unwrap_or_default();
+    s.adapter = "slack".into();
+    s.last_ingest_note =
+        "已保存 Slack Bot Token 到钥匙串（可选 App Token 用于 Socket Mode）".into();
     let _ = save_settings(s);
     Ok(())
 }
@@ -123,6 +158,10 @@ pub fn clear_token(adapter: &str) -> Result<(), String> {
             secrets::delete_key(SECRET_FEISHU_APP_ID)?;
             secrets::delete_key(SECRET_FEISHU_APP_SECRET)?;
         }
+        "slack" => {
+            secrets::delete_key(SECRET_SLACK_BOT)?;
+            secrets::delete_key(SECRET_SLACK_APP)?;
+        }
         _ => secrets::delete_key(SECRET_GENERIC)?,
     }
     Ok(())
@@ -132,9 +171,25 @@ pub fn get_token(adapter: &str) -> Result<Option<String>, String> {
     let key = match adapter {
         "telegram" => SECRET_TELEGRAM,
         "feishu" => SECRET_FEISHU_APP_SECRET,
+        "slack" => SECRET_SLACK_BOT,
         _ => SECRET_GENERIC,
     };
     secrets::get_key(key)
+}
+
+pub fn get_slack_creds() -> Result<(Option<String>, Option<String>), String> {
+    Ok((
+        secrets::get_key(SECRET_SLACK_BOT)?,
+        secrets::get_key(SECRET_SLACK_APP)?,
+    ))
+}
+
+pub fn has_slack_creds() -> bool {
+    get_token("slack")
+        .ok()
+        .and_then(|t| t)
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
 }
 
 pub fn get_feishu_creds() -> Result<(Option<String>, Option<String>), String> {
@@ -160,10 +215,12 @@ pub fn status() -> Result<ImStatus, String> {
         .map(|t| !t.trim().is_empty())
         .unwrap_or(false);
     let has_fs = has_feishu_creds();
+    let has_sl = has_slack_creds();
     let has = match s.adapter.as_str() {
         "feishu" => has_fs,
         "telegram" => has_tg,
-        _ => has_tg || has_fs,
+        "slack" => has_sl,
+        _ => has_tg || has_fs || has_sl,
     };
     let auth_hint = if !s.enabled {
         "默认关闭。开启后才会把机器人收到的聊天写入材料。".into()
@@ -179,6 +236,12 @@ pub fn status() -> Result<ImStatus, String> {
         } else {
             format!("已授权 · Telegram · {TELEGRAM_API_STYLE}")
         }
+    } else if s.adapter == "slack" {
+        if !has_sl {
+            "已启用 Slack 但未存 Bot Token：请到 api.slack.com/apps 创建 App 并 Install 后粘贴 xoxb-。".into()
+        } else {
+            format!("已授权 · Slack · {SLACK_API_STYLE}")
+        }
     } else {
         format!("已授权 · 适配器 {} · 可入库转发文本", s.adapter)
     };
@@ -187,10 +250,12 @@ pub fn status() -> Result<ImStatus, String> {
         adapter: s.adapter.clone(),
         has_token: has,
         has_feishu_creds: has_fs,
+        has_slack_creds: has_sl,
         last_update_id: s.last_update_id,
         last_ingest_note: s.last_ingest_note,
         auth_hint,
         feishu_setup_hint: FEISHU_SETUP_HINT.into(),
+        slack_setup_hint: SLACK_SETUP_HINT.into(),
     })
 }
 
@@ -290,6 +355,9 @@ pub fn ingest_telegram_updates_json(
             let _ = save_settings(s);
         }
     }
+    if messages.is_empty() {
+        return Err("telegram: 无新文本消息可入库".into());
+    }
     match case_id {
         Some(id) => ingest_messages_to_case(id, messages, "telegram"),
         None => ingest_messages_as_rescue(messages, "telegram"),
@@ -327,6 +395,42 @@ pub async fn probe_feishu_connection(http: &reqwest::Client) -> Result<String, S
         Err(e) => {
             let mut s = get_settings().unwrap_or_default();
             s.last_ingest_note = format!("飞书连通失败：{e}");
+            let _ = save_settings(s);
+            Err(e)
+        }
+    }
+}
+
+/// 解析 Slack Events API JSON 并入库
+pub fn ingest_slack_event_json(
+    case_id: Option<&str>,
+    event_json: &str,
+) -> Result<crate::domain::Case, String> {
+    let _ = require_authorized()?;
+    let messages = parse_slack_event(event_json)?;
+    match case_id {
+        Some(id) => ingest_messages_to_case(id, messages, "slack"),
+        None => ingest_messages_as_rescue(messages, "slack"),
+    }
+}
+
+/// 探测 Slack Bot Token（auth.test）
+pub async fn probe_slack_connection(http: &reqwest::Client) -> Result<String, String> {
+    let _ = require_authorized()?;
+    let (bot, _) = get_slack_creds()?;
+    let bot = bot
+        .filter(|s| !s.trim().is_empty())
+        .ok_or("未配置 Slack Bot Token")?;
+    match probe_slack_bot_token(http, &bot).await {
+        Ok(note) => {
+            let mut s = get_settings().unwrap_or_default();
+            s.last_ingest_note = note.clone();
+            let _ = save_settings(s);
+            Ok(note)
+        }
+        Err(e) => {
+            let mut s = get_settings().unwrap_or_default();
+            s.last_ingest_note = format!("Slack 连通失败：{e}");
             let _ = save_settings(s);
             Err(e)
         }
@@ -412,6 +516,54 @@ mod tests {
             let fixture = r#"{"schema":"2.0","header":{"event_type":"im.message.receive_v1"},"event":{"sender":{"sender_type":"user","sender_id":{"open_id":"ou_x"}},"message":{"chat_id":"oc_x","content":"{\"text\":\"hi\"}"}}}"#;
             let err = ingest_feishu_event_json(None, fixture).unwrap_err();
             assert!(err.contains("未授权") || err.contains("启用"), "{err}");
+        });
+    }
+
+    #[test]
+    fn slack_unauthorized_blocked() {
+        with_temp_data_dir(|| {
+            let _ = set_enabled(false);
+            let fixture = r#"{"type":"event_callback","event":{"type":"message","user":"U1","text":"hi","channel":"C1"}}"#;
+            let err = ingest_slack_event_json(None, fixture).unwrap_err();
+            assert!(err.contains("未授权") || err.contains("启用"), "{err}");
+        });
+    }
+
+    #[test]
+    fn authorized_fixture_slack_to_material() {
+        with_temp_data_dir(|| {
+            set_enabled(true).unwrap();
+            let _ = set_adapter("slack");
+            save_slack_creds("xoxb-test-bot-token-not-real", Some("xapp-test")).unwrap();
+            assert!(has_slack_creds());
+            let st = status().unwrap();
+            assert!(st.has_slack_creds);
+            assert!(!st.slack_setup_hint.is_empty());
+
+            let fixture = r#"{
+  "type": "event_callback",
+  "team_id": "T1",
+  "event": {
+    "type": "message",
+    "channel": "C0G9QF9GZ",
+    "user": "U061F7AUR",
+    "text": "周三前给一版凤凰进度",
+    "ts": "1525215129.000001"
+  },
+  "event_id": "Ev1"
+}"#;
+            let case = ingest_slack_event_json(None, fixture).unwrap();
+            assert!(!case.materials.is_empty());
+            let raw = &case.materials[0].raw;
+            assert!(raw.contains("凤凰") || raw.contains("周三"), "{raw}");
+            let reloaded = crate::services::get_case(&case.id).unwrap();
+            assert!(reloaded
+                .materials
+                .iter()
+                .any(|m| m.raw.contains("凤凰") || m.raw.contains("周三")));
+
+            clear_token("slack").unwrap();
+            assert!(!has_slack_creds());
         });
     }
 

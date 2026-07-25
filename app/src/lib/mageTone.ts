@@ -96,6 +96,3 @@ export function pickRandomTone(rng: () => number = Math.random): string {
   const i = Math.floor(rng() * pool.length) % pool.length;
   return pool[i]?.value ?? '直率';
 }
-
-export const AUTHOR_EMAIL = 'kimmyyoung1991@163.com';
-export const AUTHOR_MAILTO = `mailto:${AUTHOR_EMAIL}`;

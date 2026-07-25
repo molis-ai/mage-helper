@@ -17,6 +17,8 @@ pub struct ToolContext {
 #[derive(Debug, Clone)]
 pub struct ToolExecResult {
     pub name: String,
+    /// 供调用方/单测断言；tool 循环目前以 body 回注为主
+    #[allow(dead_code)]
     pub ok: bool,
     pub body: String,
     /// 若 load_skills，附带卡列表（其它 tool 为空）
@@ -44,9 +46,66 @@ pub fn all_tool_defs() -> Value {
         tool_unlink_project(),
         tool_delete_person(),
         tool_delete_project(),
+        tool_list_person_relations(),
+        tool_upsert_person_relation(),
+        tool_delete_person_relation(),
         tool_set_case_notes(),
         tool_set_case_goal(),
     ])
+}
+
+fn tool_list_person_relations() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "list_person_relations",
+            "description": "列出人物↔人物关系（有向：from 对 to 的类型，如汇报/平级/客户）。可按 personId 过滤。维护关系前先 list。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "personId": { "type": "string", "description": "只看与此人相关的边；空=全部" }
+                }
+            }
+        }
+    })
+}
+
+fn tool_upsert_person_relation() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "upsert_person_relation",
+            "description": "创建或更新人物关系。有向：fromPerson 对 toPerson 的关系 kind（汇报=from 向 to 汇报）。同一 from→to 只保留一条，重复调用则更新 kind/note。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "fromPersonId": { "type": "string" },
+                    "fromName": { "type": "string", "description": "无 id 时用精确姓名" },
+                    "toPersonId": { "type": "string" },
+                    "toName": { "type": "string" },
+                    "kind": { "type": "string", "description": "汇报/平级/下属/客户/合作/其他" },
+                    "note": { "type": "string" }
+                }
+            }
+        }
+    })
+}
+
+fn tool_delete_person_relation() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "delete_person_relation",
+            "description": "按关系 id 删除一条人物关系边。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "relationId": { "type": "string" }
+                },
+                "required": ["relationId"]
+            }
+        }
+    })
 }
 
 fn tool_list_persons() -> Value {
@@ -407,6 +466,10 @@ fn find_person_id(args: &Value) -> Result<String, String> {
         return Ok(id);
     }
     let name = s(args, &["name", "personName"]).ok_or("需要 personId 或 name")?;
+    find_person_id_by_name(&name)
+}
+
+fn find_person_id_by_name(name: &str) -> Result<String, String> {
     let list = services::list_persons()?;
     list.into_iter()
         .find(|p| p.name == name)
@@ -486,6 +549,8 @@ pub fn execute_tool(ctx: &ToolContext, name: &str, arguments_json: &str) -> Tool
         "unlink_project_from_case",
         "delete_person",
         "delete_project",
+        "upsert_person_relation",
+        "delete_person_relation",
         "set_case_user_notes",
         "set_case_goal",
     ];
@@ -553,23 +618,49 @@ pub fn execute_tool(ctx: &ToolContext, name: &str, arguments_json: &str) -> Tool
                 let cases: Vec<String> = d
                     .related_cases
                     .iter()
-                    .map(|c| format!("{}({})", c.title, c.id))
+                    .take(8)
+                    .map(|c| {
+                        format!(
+                            "{}({}|{}|{})",
+                            c.title,
+                            c.id,
+                            c.status.as_str(),
+                            c.goal.chars().take(40).collect::<String>()
+                        )
+                    })
+                    .collect();
+                let rels: Vec<String> = d
+                    .relations
+                    .iter()
+                    .take(8)
+                    .map(|v| {
+                        format!(
+                            "{}→{}:{}",
+                            v.from_name, v.to_name, v.relation.kind
+                        )
+                    })
                     .collect();
                 ok_result(
                     n,
                     format!(
-                        "人物 id={}\n姓名={}\n角色={}\n合作={}\n关心={}\n备注={}\ncaseIds={:?}\n关联事情: {}",
+                        "人物 id={}\n姓名={}\n角色={}\n合作={}\n关心={}\n备注={}\n近况更新={:?}\ncaseIds={:?}\n关联事情: {}\n关系边: {}",
                         p.id,
                         p.name,
                         p.role_hint,
                         p.how_to_work,
                         p.cares_about,
                         p.notes,
+                        p.candidate_updates.iter().rev().take(3).collect::<Vec<_>>(),
                         p.case_ids,
                         if cases.is_empty() {
                             "无".into()
                         } else {
                             cases.join("; ")
+                        },
+                        if rels.is_empty() {
+                            "无".into()
+                        } else {
+                            rels.join("; ")
                         }
                     ),
                     "get_person",
@@ -581,10 +672,23 @@ pub fn execute_tool(ctx: &ToolContext, name: &str, arguments_json: &str) -> Tool
             match find_project_id(&args).and_then(|id| services::get_project_detail(&id)) {
                 Ok(d) => {
                     let p = &d.project;
+                    let cases: Vec<String> = d
+                        .related_cases
+                        .iter()
+                        .take(8)
+                        .map(|c| {
+                            format!(
+                                "{}({}|{})",
+                                c.title,
+                                c.status.as_str(),
+                                c.goal.chars().take(40).collect::<String>()
+                            )
+                        })
+                        .collect();
                     ok_result(
                         n,
                         format!(
-                            "项目 id={}\n名称={}\n目标={}\n风险={:?}\n卡点={:?}\n决策={:?}\ncaseIds={:?}\n开放{}/结束{}",
+                            "项目 id={}\n名称={}\n目标={}\n风险={:?}\n卡点={:?}\n决策={:?}\ncaseIds={:?}\n开放{}/结束{}\n关联事情: {}",
                             p.id,
                             p.name,
                             p.goal_one_liner,
@@ -593,7 +697,12 @@ pub fn execute_tool(ctx: &ToolContext, name: &str, arguments_json: &str) -> Tool
                             p.decisions,
                             p.case_ids,
                             d.open_count,
-                            d.resolved_count
+                            d.resolved_count,
+                            if cases.is_empty() {
+                                "无".into()
+                            } else {
+                                cases.join("; ")
+                            }
                         ),
                         "get_project",
                     )
@@ -603,21 +712,38 @@ pub fn execute_tool(ctx: &ToolContext, name: &str, arguments_json: &str) -> Tool
         }
         "get_case_context" => match resolve_case_id(ctx, &args).and_then(|id| services::get_case(&id))
         {
-            Ok(c) => ok_result(
-                n,
-                format!(
-                    "case id={}\ntitle={}\nstatus={:?}\ngoal={}\nuserNotes={}\npersonIds={:?}\nprojectIds={:?}\ninput截断={}",
-                    c.id,
-                    c.title,
-                    c.status,
-                    c.goal,
-                    c.user_notes,
-                    c.person_ids,
-                    c.project_ids,
-                    c.input.chars().take(120).collect::<String>()
-                ),
-                "get_case",
-            ),
+            Ok(c) => {
+                let facts: Vec<String> = c
+                    .facts
+                    .iter()
+                    .take(12)
+                    .map(|f| format!("[{}] {}", f.status, f.text))
+                    .collect();
+                ok_result(
+                    n,
+                    format!(
+                        "case id={}\ntitle={}\nstatus={}\ngoal={}\nuserNotes={}\npersonIds={:?}\nprojectIds={:?}\nideaId={:?}\n判断={}\n话术截断={}\n事实:\n{}\ninput截断={}\n材料数={}",
+                        c.id,
+                        c.title,
+                        c.status.as_str(),
+                        c.goal,
+                        c.user_notes,
+                        c.person_ids,
+                        c.project_ids,
+                        c.idea_id,
+                        c.advice.judge.chars().take(200).collect::<String>(),
+                        c.advice.speech.chars().take(160).collect::<String>(),
+                        if facts.is_empty() {
+                            "（无）".into()
+                        } else {
+                            facts.join("\n")
+                        },
+                        c.input.chars().take(500).collect::<String>(),
+                        c.materials.len()
+                    ),
+                    "get_case",
+                )
+            }
             Err(e) => err_result(n, e),
         },
         "create_person" => {
@@ -824,6 +950,81 @@ pub fn execute_tool(ctx: &ToolContext, name: &str, arguments_json: &str) -> Tool
                 Err(e) => err_result(n, e),
             }
         }
+        "list_person_relations" => {
+            let pid = s(&args, &["personId", "person_id"]);
+            match services::list_person_relations(pid.as_deref()) {
+                Ok(list) => {
+                    let lines: Vec<String> = list
+                        .iter()
+                        .map(|v| {
+                            format!(
+                                "- id={} | {} → {} | {} | {}",
+                                v.relation.id,
+                                v.from_name,
+                                v.to_name,
+                                v.relation.kind,
+                                v.relation.note.chars().take(40).collect::<String>()
+                            )
+                        })
+                        .collect();
+                    ok_result(
+                        n,
+                        if lines.is_empty() {
+                            "（暂无人物关系）".into()
+                        } else {
+                            format!("人物关系（{}）:\n{}", list.len(), lines.join("\n"))
+                        },
+                        "list_person_relations",
+                    )
+                }
+                Err(e) => err_result(n, e),
+            }
+        }
+        "upsert_person_relation" => {
+            let from = match s(&args, &["fromPersonId", "from_person_id", "fromId"]) {
+                Some(id) => id,
+                None => match s(&args, &["fromName", "from_name"]) {
+                    Some(name) => match find_person_id_by_name(&name) {
+                        Ok(id) => id,
+                        Err(e) => return err_result(n, e),
+                    },
+                    None => return err_result(n, "fromPersonId 或 fromName 必填".into()),
+                },
+            };
+            let to = match s(&args, &["toPersonId", "to_person_id", "toId"]) {
+                Some(id) => id,
+                None => match s(&args, &["toName", "to_name"]) {
+                    Some(name) => match find_person_id_by_name(&name) {
+                        Ok(id) => id,
+                        Err(e) => return err_result(n, e),
+                    },
+                    None => return err_result(n, "toPersonId 或 toName 必填".into()),
+                },
+            };
+            let kind = s(&args, &["kind", "relation", "type"]).unwrap_or_else(|| "相关".into());
+            let note = s(&args, &["note", "notes"]).unwrap_or_default();
+            match services::upsert_person_relation(from, to, kind, note) {
+                Ok(v) => ok_result(
+                    n,
+                    format!(
+                        "OK 关系 {} → {}：{} id={}",
+                        v.from_name, v.to_name, v.relation.kind, v.relation.id
+                    ),
+                    "upsert_person_relation",
+                ),
+                Err(e) => err_result(n, e),
+            }
+        }
+        "delete_person_relation" => {
+            let rid = match s(&args, &["relationId", "relation_id", "id"]) {
+                Some(id) => id,
+                None => return err_result(n, "relationId 必填".into()),
+            };
+            match services::delete_person_relation(&rid) {
+                Ok(()) => ok_result(n, format!("OK 已删除关系 {rid}"), "delete_person_relation"),
+                Err(e) => err_result(n, e),
+            }
+        }
         "set_case_user_notes" => {
             let notes = match s(&args, &["notes", "userNotes", "user_notes"]) {
                 Some(n) => n,
@@ -912,9 +1113,10 @@ pub fn parse_pseudo_tool_calls(content: &str) -> Vec<(String, String)> {
 pub fn entity_tool_protocol_prompt() -> &'static str {
     r#"【实体与关系 Tool 协议 · 必须遵守】
 可用 tools 除 load_skills 外还包括：
-读：list_persons / list_projects / get_person / get_project / get_case_context
+读：list_persons / list_projects / get_person / get_project / get_case_context / list_person_relations
 写：create_person / create_project / update_person / update_project
-关系：link_person_to_case / link_project_to_case / unlink_person_from_case / unlink_project_from_case
+挂接事情：link_person_to_case / link_project_to_case / unlink_*
+人物关系图：upsert_person_relation（有向 from→to 的 kind，如汇报）/ delete_person_relation
 危险：delete_person / delete_project（必须 confirm=true）
 笔记：set_case_user_notes / set_case_goal
 
@@ -934,7 +1136,7 @@ pub fn entity_tool_protocol_prompt() -> &'static str {
 mod tests {
     use super::*;
     use crate::services::{
-        create_manual_case, get_case, get_person, list_persons, list_projects,
+        create_manual_case, create_person_manual, get_case, get_person, list_persons, list_projects,
     };
     use crate::store::test_env::with_temp_data_dir;
 
@@ -949,6 +1151,8 @@ mod tests {
         for name in [
             "load_skills",
             "list_persons",
+            "list_person_relations",
+            "upsert_person_relation",
             "create_person",
             "link_person_to_case",
             "delete_person",
@@ -1051,6 +1255,51 @@ mod tests {
             };
             let r = execute_tool(&ctx, "create_person", r#"{"name":"X"}"#);
             assert!(!r.ok);
+        });
+    }
+
+    #[test]
+    fn person_relation_tools_crud_and_deny() {
+        with_temp_env(|| {
+            let a = create_person_manual("甲".into(), "A".into(), "".into(), "".into(), "".into())
+                .unwrap();
+            let b = create_person_manual("乙".into(), "B".into(), "".into(), "".into(), "".into())
+                .unwrap();
+            let ctx = ToolContext {
+                case_id: None,
+                allow_writes: true,
+            };
+            let r = execute_tool(
+                &ctx,
+                "upsert_person_relation",
+                &format!(
+                    r#"{{"fromPersonId":"{}","toPersonId":"{}","kind":"汇报","note":"test"}}"#,
+                    a.id, b.id
+                ),
+            );
+            assert!(r.ok, "{}", r.body);
+            let list = execute_tool(&ctx, "list_person_relations", "{}");
+            assert!(list.ok && list.body.contains("汇报"), "{}", list.body);
+            let denied = ToolContext {
+                case_id: None,
+                allow_writes: false,
+            };
+            let bad = execute_tool(
+                &denied,
+                "upsert_person_relation",
+                &format!(
+                    r#"{{"fromPersonId":"{}","toPersonId":"{}","kind":"平级"}}"#,
+                    a.id, b.id
+                ),
+            );
+            assert!(!bad.ok);
+            let rid = services::list_person_relations(None).unwrap()[0].relation.id.clone();
+            let del = execute_tool(
+                &ctx,
+                "delete_person_relation",
+                &format!(r#"{{"relationId":"{rid}"}}"#),
+            );
+            assert!(del.ok, "{}", del.body);
         });
     }
 }

@@ -18,8 +18,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
+tauri-plugin-autostart = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 keyring = { version = "4", features = ["v1"] }
@@ -31,4 +32,9 @@ chrono = { version = "0.4", features = ["serde"] }
 anyhow = "1"
 uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+[[bin]]
+name = "smoke_key_im"
+path = "src/bin/smoke_key_im.rs"
 

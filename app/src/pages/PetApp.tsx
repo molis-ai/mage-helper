@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { PhysicalPosition, getCurrentWindow } from '@tauri-apps/api/window';
 import {
   addCaseMaterial,
   analyzeCase,
@@ -24,6 +24,18 @@ type Mode = 'compact' | 'open';
  * 输入 → 拆局 →（可选）补充信息 / 确认意图 → 方案结果
  */
 type Phase = 'input' | 'busy' | 'supplement' | 'intent' | 'result';
+
+/** 拖动会话：用物理像素跟手移动（透明无边框窗比 startDragging 更稳） */
+type DragSession = {
+  pointerId: number;
+  /** 指针起点（screen） */
+  sx: number;
+  sy: number;
+  /** 窗口起点（physical） */
+  wx: number;
+  wy: number;
+  moved: boolean;
+};
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -69,13 +81,9 @@ export function PetApp() {
   const [caseFacts, setCaseFacts] = useState<Fact[]>([]);
   const [supplement, setSupplement] = useState('');
 
-  const dragRef = useRef<{
-    x: number;
-    y: number;
-    moved: boolean;
-    pointerId: number | null;
-  }>({ x: 0, y: 0, moved: false, pointerId: null });
+  const dragRef = useRef<DragSession | null>(null);
   const lastClickRef = useRef(0);
+  const draggingRef = useRef(false);
 
   const applyMode = useCallback(async (next: Mode) => {
     setMode(next);
@@ -322,37 +330,71 @@ export function PetApp() {
 
   const onAvatarPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
+    e.preventDefault();
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture?.(e.pointerId);
+    draggingRef.current = false;
+
+    // 同步记下指针；窗口坐标异步补上
     dragRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      moved: false,
       pointerId: e.pointerId,
+      sx: e.screenX,
+      sy: e.screenY,
+      wx: 0,
+      wy: 0,
+      moved: false,
     };
-    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+
+    void (async () => {
+      try {
+        const win = getCurrentWindow();
+        const pos = await win.outerPosition(); // physical
+        const d = dragRef.current;
+        if (!d || d.pointerId !== e.pointerId) return;
+        d.wx = pos.x;
+        d.wy = pos.y;
+      } catch {
+        /* 非 Tauri */
+      }
+    })();
   };
 
-  const onAvatarPointerMove = async (e: React.PointerEvent) => {
+  const onAvatarPointerMove = (e: React.PointerEvent) => {
     const d = dragRef.current;
-    if (d.pointerId !== e.pointerId) return;
-    const dx = e.clientX - d.x;
-    const dy = e.clientY - d.y;
-    if (!d.moved && dx * dx + dy * dy > 25) {
+    if (!d || d.pointerId !== e.pointerId) return;
+    const dx = e.screenX - d.sx;
+    const dy = e.screenY - d.sy;
+    // 超过阈值才算拖
+    if (!d.moved) {
+      if (dx * dx + dy * dy < 36) return;
       d.moved = true;
-      try {
-        await getCurrentWindow().startDragging();
-      } catch {
-        /* */
-      }
+      draggingRef.current = true;
     }
+    // 还没拿到初始窗口坐标时跳过本帧
+    if (d.wx === 0 && d.wy === 0 && d.sx === e.screenX) return;
+
+    // 跟手：物理像素（与 outerPosition 一致）
+    void getCurrentWindow()
+      .setPosition(new PhysicalPosition(Math.round(d.wx + dx), Math.round(d.wy + dy)))
+      .catch(() => {
+        /* */
+      });
   };
 
   const onAvatarPointerUp = (e: React.PointerEvent) => {
     const d = dragRef.current;
-    if (d.pointerId !== e.pointerId) return;
+    if (!d || d.pointerId !== e.pointerId) return;
     const wasDrag = d.moved;
-    d.pointerId = null;
-    d.moved = false;
+    dragRef.current = null;
+    draggingRef.current = false;
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
+    } catch {
+      /* */
+    }
     if (wasDrag) return;
+
+    // 单击 / 双击
     const now = Date.now();
     if (now - lastClickRef.current < 380) {
       lastClickRef.current = 0;
@@ -362,6 +404,13 @@ export function PetApp() {
     lastClickRef.current = now;
     if (mode === 'compact') void openBubble();
     else void closeBubble();
+  };
+
+  const onAvatarPointerCancel = (e: React.PointerEvent) => {
+    if (dragRef.current?.pointerId === e.pointerId) {
+      dragRef.current = null;
+      draggingRef.current = false;
+    }
   };
 
   return (
@@ -690,12 +739,9 @@ export function PetApp() {
         title="拖=改位置 · 单击=对话框 · 双击=回主窗"
         aria-label={mode === 'compact' ? '打开救个急' : '收起对话框'}
         onPointerDown={onAvatarPointerDown}
-        onPointerMove={(e) => void onAvatarPointerMove(e)}
+        onPointerMove={onAvatarPointerMove}
         onPointerUp={onAvatarPointerUp}
-        onPointerCancel={() => {
-          dragRef.current.pointerId = null;
-          dragRef.current.moved = false;
-        }}
+        onPointerCancel={onAvatarPointerCancel}
       >
         <img src={PET_AVATAR} alt="马哥桌宠" draggable={false} />
       </button>

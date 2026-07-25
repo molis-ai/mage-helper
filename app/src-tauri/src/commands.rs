@@ -949,15 +949,34 @@ pub fn desktop_show_pet_inner(app: &tauri::AppHandle, hide_main: bool) -> Result
         .get_webview_window("pet")
         .ok_or_else(|| "桌宠窗口未创建".to_string())?;
 
-    // 强制紧凑态（Rust 侧改尺寸，避免前端 resizable 限制）
+    let was_visible = pet.is_visible().unwrap_or(false);
+    let scale = pet.scale_factor().unwrap_or(1.0);
+    let prev_outer = pet.outer_position().ok();
+    let prev_size = pet.outer_size().ok();
+
+    // 强制紧凑态
     pet.set_size(LogicalSize::new(PET_COMPACT_W, PET_COMPACT_H))
         .map_err(|e| format!("桌宠紧凑尺寸失败: {e}"))?;
 
-    if let Ok(Some(m)) = app.primary_monitor() {
+    if was_visible {
+        // 已显示过：只缩尺寸，按右下圆头锚定，保留用户拖过的位置
+        if let (Some(outer), Some(size)) = (prev_outer, prev_size) {
+            let lx = outer.x as f64 / scale;
+            let ly = outer.y as f64 / scale;
+            let lw = size.width as f64 / scale;
+            let lh = size.height as f64 / scale;
+            let avatar_sx = lx + lw - PET_PAD - PET_AVATAR;
+            let avatar_sy = ly + lh - PET_PAD - PET_AVATAR;
+            let nx = (avatar_sx - (PET_COMPACT_W - PET_PAD - PET_AVATAR)).max(8.0);
+            let ny = (avatar_sy - (PET_COMPACT_H - PET_PAD - PET_AVATAR)).max(8.0);
+            let _ = pet.set_position(LogicalPosition::new(nx, ny));
+        }
+    } else if let Ok(Some(m)) = app.primary_monitor() {
+        // 首次出现：默认右下角一次
         let size = m.size();
-        let scale = m.scale_factor();
-        let w = size.width as f64 / scale;
-        let h = size.height as f64 / scale;
+        let mscale = m.scale_factor();
+        let w = size.width as f64 / mscale;
+        let h = size.height as f64 / mscale;
         let _ = pet.set_position(LogicalPosition::new(w - 140.0, h - 180.0));
     }
     let _ = pet.set_always_on_top(true);

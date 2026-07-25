@@ -36,17 +36,26 @@ html.pet-mode #root {
   background: #fff8ec;
   cursor: grab;
   z-index: 20;
-  transition: transform 0.12s ease;
+  /* 拖动时不要 scale 动画，否则手感怪 */
+  transition: box-shadow 0.12s ease;
   -webkit-app-region: no-drag;
   app-region: no-drag;
   touch-action: none;
+  user-select: none;
 }
 .pet-avatar-btn:active {
   cursor: grabbing;
-  transform: scale(0.97);
 }
 .pet-avatar-btn:hover {
-  transform: scale(1.04) rotate(-2deg);
+  box-shadow:
+    0 5px 0 #1a120c,
+    0 12px 28px rgba(0, 0, 0, 0.32);
+}
+/* 紧凑态整窗也可拖：扩大命中（头像本身就够） */
+.pet-compact .pet-avatar-btn {
+  right: 50%;
+  bottom: 50%;
+  transform: translate(50%, 50%);
 }
 .pet-avatar-btn img {
   width: 100%;
@@ -54,12 +63,6 @@ html.pet-mode #root {
   object-fit: cover;
   display: block;
   pointer-events: none;
-}
-
-/* 紧凑：仅圆头 */
-.pet-compact .pet-avatar-btn {
-  right: 8px;
-  bottom: 8px;
 }
 
 /* 紧凑态「回主窗」角标 */

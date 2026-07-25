@@ -232,6 +232,23 @@ function App() {
     return () => window.removeEventListener('paste', onPaste);
   }, [applyCaptureText, applyCaptureImage]);
 
+  // 进出设置时刷新 IM 状态（叹号/引导用）— 必须在任何 early return 之前
+  useEffect(() => {
+    if (
+      route.name === 'settings' ||
+      route.name === 'settingsModels' ||
+      route.name === 'settingsIm' ||
+      route.name === 'settingsMore' ||
+      route.name === 'today'
+    ) {
+      void imStatus()
+        .then(setIm)
+        .catch(() => {
+          /* ignore */
+        });
+    }
+  }, [route.name]);
+
   const onWorldDone = (w: WorldProfile) => {
     setWorld(w);
     navigate({ name: 'today' });
@@ -291,27 +308,6 @@ function App() {
   const battlefieldReady = !!(world?.completed || world?.skipped);
   const setupNeedsAttention = !anyKey || !imReady;
   const settingsAlertCount = (!anyKey ? 1 : 0) + (!imReady ? 1 : 0);
-
-  const refreshImQuiet = async () => {
-    try {
-      setIm(await imStatus());
-    } catch {
-      /* ignore */
-    }
-  };
-
-  // 进出设置时刷新 IM 状态（叹号/引导用）
-  useEffect(() => {
-    if (
-      route.name === 'settings' ||
-      route.name === 'settingsModels' ||
-      route.name === 'settingsIm' ||
-      route.name === 'settingsMore' ||
-      route.name === 'today'
-    ) {
-      void refreshImQuiet();
-    }
-  }, [route.name]);
 
   return (
     <div
@@ -587,7 +583,11 @@ function App() {
         open={cmdOpen}
         onClose={() => {
           setCmdOpen(false);
-          void refreshImQuiet();
+          void imStatus()
+            .then(setIm)
+            .catch(() => {
+              /* ignore */
+            });
         }}
         navigate={navigate}
       />

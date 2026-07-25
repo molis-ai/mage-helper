@@ -12,7 +12,7 @@ import {
   setCaseGoal,
   updateCaseFacts,
 } from '../lib/ipc';
-import { pipelineNoteForUi, pipelineNoteIsLocalFallback } from '../lib/pipelineNoteUi';
+import { pipelineNoteForUi } from '../lib/pipelineNoteUi';
 import type { Case, Fact } from '../lib/types';
 import './PetApp.css';
 

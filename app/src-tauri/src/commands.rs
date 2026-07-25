@@ -93,6 +93,18 @@ pub async fn calendar_probe_source(
 }
 
 #[tauri::command]
+pub fn calendar_connect_guide(
+    source_id: String,
+) -> Result<calendar::CalendarConnectGuide, String> {
+    calendar::connect_guide(&source_id).ok_or_else(|| format!("无此源的连接指南: {source_id}"))
+}
+
+#[tauri::command]
+pub fn calendar_connect_guides() -> Vec<calendar::CalendarConnectGuide> {
+    calendar::all_cloud_guides()
+}
+
+#[tauri::command]
 pub fn save_api_key(provider: String, key: String) -> Result<(), String> {
     secrets::save_key(&provider, &key)
 }

@@ -1,26 +1,14 @@
 # 实现状态（相对 IMPLEMENTATION_PLAN / PRODUCT_UX）
 
-更新：2026-07-25（多源日历 + 事件 CRUD + 日历页动线）
+更新：2026-07-25（本机日历可写 · OAuth 连接引导 · 统一 verify）
 
 ## 本轮补齐
 
-- **端到端复查 + 卫生清理 + 推送**：IPC/路由/CaseStatus 审计无悬空 invoke；日历/路径 D 单测全绿；死代码与重复 CSS 清理后 `cargo test --lib` / `npm run build` 通过并 push origin
-
-- **多源日历**
-  - 统一 `CalendarEvent`（`sourceId` / 标签 / 描述）
-  - 源：`local`（macOS 只读）· `fixture`（应用内可写演示 CRUD）· `google` · `outlook` · `feishu`
-  - 无云凭证：不崩，状态诚实「未配」；探测脚本/命令可 SKIP
-  - 表单时间用**本地墙钟** datetime-local（修 UTC slice 偏移）
-  - 飞书：list 用 Unix 秒；事件时间归一 RFC3339；**必填真实 calendar_id**（拒 primary）
-- **事件 CRUD**：IPC `calendar_create/update/delete` + 按范围 `calendar_list_range`；fixture 全绿单测
-- **日历 UI**：主导航「日历」· 日/周列表 · 新建/编辑弹层 · 删除确认 · 空态 · 未连接云源提示 · **会前准备** 进 Case
-- **设置**：更多设置 → 日历连接（token 钥匙串 + 探测）
-- **今天**：下一场会旁「打开日历」
-
-## 此前能力（保留）
-
-路径 D · LLM 上下文加深 · 手输模型 · 关系图 · IM · OCR · 分享 · 托盘
+- **本机日历可写**：`local` 源 create/update/delete 走 JXA→Calendar.app；TCC/沙箱拒绝时诚实错误（`classify_write_failure` / `MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE`）；能力位 `can_create/update/delete=true`
+- **云日历 OAuth 导向连接**：设置 → 打开授权页（Google Playground / Graph Explorer / 飞书开放平台）+ 分步说明 + 粘贴 token（飞书必填真实 calendar_id）；状态无凭证不装已连接
+- **工程门禁**：`app/scripts/verify-all.sh` · `npm run verify` · `.github/workflows/ci.yml`
+- 此前：多源日历 UI、fixture CRUD、路径 D、LLM 上下文、手输模型、关系图、IM、OCR、分享
 
 ## 仍后置
 
-钉钉/企微日历 · 完整 OAuth 浏览器流 · 本机 EventKit 写入（TCC）· CalDAV 通用 · 冲突合并
+钉钉/企微日历 · 浏览器 loopback 完整 OAuth 客户端（当前为官方授权页 + 粘贴 token）· CalDAV · 多源冲突合并 · 分享 CDN 短链

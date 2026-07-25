@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
+    "verify": "bash scripts/verify-all.sh",
     "tauri": "tauri",
     "tauri:build": "tauri build",
     "tauri:dmg": "tauri build --bundles dmg"

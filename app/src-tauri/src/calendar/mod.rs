@@ -4,8 +4,11 @@ mod feishu_cal;
 mod fixture;
 mod google;
 mod local_macos;
+mod oauth_guide;
 mod outlook;
 pub mod types;
+
+pub use oauth_guide::{all_cloud_guides, connect_guide, CalendarConnectGuide};
 
 pub use types::{
     merge_and_sort, split_event_id, CalendarEvent, CalendarSourceStatus, EventInput, TimeRange,
@@ -174,7 +177,8 @@ pub fn list_source_status() -> Vec<CalendarSourceStatus> {
             connected: true,
             capabilities: local_macos::capabilities(),
             last_error: String::new(),
-            note: "macOS Calendar.app 只读列表；写入请用演示源或云日历".into(),
+            note: "macOS Calendar.app 可读可写；写入需「隐私 → 日历」授权，失败时请用演示/云源"
+                .into(),
         },
         CalendarSourceStatus {
             id: SOURCE_FIXTURE.into(),
@@ -306,6 +310,37 @@ pub async fn probe_source(state: &AppState, source_id: &str) -> Result<String, S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_write_force_flag_via_facade() {
+        std::env::set_var("MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE", "1");
+        let state = AppState::new();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let err = rt
+            .block_on(create_event(
+                &state,
+                SOURCE_LOCAL.into(),
+                EventInput {
+                    title: "本机写测".into(),
+                    start: "2026-07-25T10:00:00Z".into(),
+                    end: "2026-07-25T11:00:00Z".into(),
+                    location: None,
+                    meeting_url: None,
+                    attendees: vec![],
+                    description: None,
+                    all_day: false,
+                },
+            ))
+            .unwrap_err();
+        std::env::remove_var("MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE");
+        assert!(
+            err.contains("TCC") || err.contains("拒绝") || err.contains("演示"),
+            "{err}"
+        );
+    }
 
     #[test]
     fn multi_source_fixture_crud_via_facade() {

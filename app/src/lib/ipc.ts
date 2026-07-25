@@ -121,6 +121,28 @@ export const calendarClearToken = (sourceId: string) =>
 export const calendarProbeSource = (sourceId: string) =>
   invoke<string>('calendar_probe_source', { sourceId });
 
+export type CalendarConnectGuide = {
+  sourceId?: string;
+  source_id?: string;
+  label: string;
+  authUrl?: string;
+  auth_url?: string;
+  authLabel?: string;
+  auth_label?: string;
+  scopes: string;
+  steps: string[];
+  requiresCalendarId?: boolean;
+  requires_calendar_id?: boolean;
+  tokenHint?: string;
+  token_hint?: string;
+};
+
+export const calendarConnectGuide = (sourceId: string) =>
+  invoke<CalendarConnectGuide>('calendar_connect_guide', { sourceId });
+
+export const calendarConnectGuides = () =>
+  invoke<CalendarConnectGuide[]>('calendar_connect_guides');
+
 export const saveApiKey = (provider: string, key: string) =>
   invoke<void>('save_api_key', { provider, key });
 

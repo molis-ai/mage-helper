@@ -70,6 +70,8 @@ pub fn run() {
             commands::calendar_save_token,
             commands::calendar_clear_token,
             commands::calendar_probe_source,
+            commands::calendar_connect_guide,
+            commands::calendar_connect_guides,
             commands::save_api_key,
             commands::delete_api_key,
             commands::list_providers,

@@ -38,6 +38,31 @@ import {
   formatDatetimeLocal,
   isoToDatetimeLocal,
 } from './src/lib/datetimeLocal.ts';
+import {
+  clientConnectGuide,
+  isCloudConnected,
+  normalizeGuide,
+} from './src/lib/calendarConnect.ts';
+
+// 日历 OAuth 连接指南：https 入口 + 无凭证不假装已连接
+{
+  const g = clientConnectGuide('google');
+  assert.ok(g && g.authUrl.startsWith('https://'));
+  assert.ok(g.steps.length >= 3);
+  const fs = clientConnectGuide('feishu');
+  assert.equal(fs?.requiresCalendarId, true);
+  assert.equal(isCloudConnected({ id: 'google', connected: false, hasCredentials: false }), false);
+  assert.equal(isCloudConnected({ id: 'fixture', connected: true }), true);
+  const n = normalizeGuide({
+    source_id: 'outlook',
+    label: 'Outlook',
+    auth_url: 'https://example.com',
+    scopes: 'x',
+    steps: ['a'],
+  });
+  assert.equal(n.sourceId, 'outlook');
+  assert.equal(n.authUrl, 'https://example.com');
+}
 
 // datetime-local：本地墙钟 roundtrip（不走 toISOString().slice 错时区）
 {

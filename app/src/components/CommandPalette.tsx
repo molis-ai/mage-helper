@@ -121,7 +121,12 @@ export function CommandPalette({
         else if (hit.id === 'action:settings' || hit.id === 'action:settingsModels')
           navigate({ name: 'settingsModels' });
         else if (hit.id === 'action:settingsIm') navigate({ name: 'settingsIm' });
-        else if (hit.id === 'action:settingsMore') navigate({ name: 'settingsMore' });
+        else if (hit.id === 'action:settingsCalendar' || hit.id === 'action:settingsMore')
+          navigate({ name: 'settingsCalendar' });
+        else if (hit.id === 'action:settingsPrivacy') navigate({ name: 'settingsPrivacy' });
+        else if (hit.id === 'action:settingsBackup') navigate({ name: 'settingsBackup' });
+        else if (hit.id === 'action:settingsDesktop') navigate({ name: 'settingsDesktop' });
+        else if (hit.id === 'action:settingsEgress') navigate({ name: 'settingsEgress' });
         else if (hit.id === 'action:idealMage') navigate({ name: 'idealMage' });
         break;
       case 'case':

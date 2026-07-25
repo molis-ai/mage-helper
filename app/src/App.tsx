@@ -238,6 +238,11 @@ function App() {
       route.name === 'settings' ||
       route.name === 'settingsModels' ||
       route.name === 'settingsIm' ||
+      route.name === 'settingsCalendar' ||
+      route.name === 'settingsPrivacy' ||
+      route.name === 'settingsBackup' ||
+      route.name === 'settingsDesktop' ||
+      route.name === 'settingsEgress' ||
       route.name === 'settingsMore' ||
       route.name === 'today'
     ) {
@@ -280,6 +285,11 @@ function App() {
       route.name === 'settings' ||
       route.name === 'settingsModels' ||
       route.name === 'settingsIm' ||
+      route.name === 'settingsCalendar' ||
+      route.name === 'settingsPrivacy' ||
+      route.name === 'settingsBackup' ||
+      route.name === 'settingsDesktop' ||
+      route.name === 'settingsEgress' ||
       route.name === 'settingsMore'
     ) {
       return id === 'settings';
@@ -291,6 +301,11 @@ function App() {
     route.name === 'settings' ||
     route.name === 'settingsModels' ||
     route.name === 'settingsIm' ||
+    route.name === 'settingsCalendar' ||
+    route.name === 'settingsPrivacy' ||
+    route.name === 'settingsBackup' ||
+    route.name === 'settingsDesktop' ||
+    route.name === 'settingsEgress' ||
     route.name === 'settingsMore';
 
   const activePreset = providers.find((p) => p.id === activeProvider);

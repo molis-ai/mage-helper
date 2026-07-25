@@ -23,6 +23,11 @@ export function routeContentKey(route: Route): string {
     case 'settings':
     case 'settingsModels':
     case 'settingsIm':
+    case 'settingsCalendar':
+    case 'settingsPrivacy':
+    case 'settingsBackup':
+    case 'settingsDesktop':
+    case 'settingsEgress':
     case 'settingsMore':
       return 'settings';
     case 'calendar':

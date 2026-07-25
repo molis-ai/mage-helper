@@ -8,7 +8,6 @@ import {
   getStoredModel,
   getStoredModelForProvider,
   getStoredProvider,
-  getWorld,
   listEgressAudits,
   listProviders,
   resolveModelForProvider,
@@ -39,7 +38,25 @@ const PURPOSE_LABEL: Record<string, string> = {
   other: '其他',
 };
 
-export type SettingsSection = 'models' | 'im' | 'more';
+/** 设置铺平分区：每项目录职责明确 */
+export type SettingsSection =
+  | 'models'
+  | 'im'
+  | 'calendar'
+  | 'privacy'
+  | 'backup'
+  | 'desktop'
+  | 'egress';
+
+const SETTINGS_TABS: { id: SettingsSection; label: string; to: Route }[] = [
+  { id: 'models', label: '模型', to: { name: 'settingsModels' } },
+  { id: 'im', label: 'IM', to: { name: 'settingsIm' } },
+  { id: 'calendar', label: '日历', to: { name: 'settingsCalendar' } },
+  { id: 'privacy', label: '隐私', to: { name: 'settingsPrivacy' } },
+  { id: 'backup', label: '备份', to: { name: 'settingsBackup' } },
+  { id: 'desktop', label: '桌面', to: { name: 'settingsDesktop' } },
+  { id: 'egress', label: '出域', to: { name: 'settingsEgress' } },
+];
 
 type ConfirmSpec = {
   title: string;
@@ -66,7 +83,6 @@ export function SettingsPage({
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [testing, setTesting] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const [world, setWorld] = useState<WorldProfile | null>(null);
   const [audits, setAudits] = useState<EgressAuditEntry[]>([]);
   const [auditErr, setAuditErr] = useState<string | null>(null);
   const [auditOpen, setAuditOpen] = useState(false);
@@ -158,10 +174,11 @@ export function SettingsPage({
   };
 
   useEffect(() => {
-    if (section === 'models') refresh();
-    if (section === 'more') {
-      getWorld().then(setWorld).catch(() => setWorld(null));
-      refreshShell();
+    if (section === 'models') void refresh();
+    if (section === 'desktop') void refreshShell();
+    if (section === 'egress') {
+      setAuditOpen(true);
+      void refreshAudits();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [section]);
@@ -274,20 +291,21 @@ export function SettingsPage({
     }
   };
 
-  const title =
-    section === 'im' ? 'IM 对接' : section === 'more' ? '更多' : '模型';
-  const sub =
-    section === 'im'
-      ? '飞书 / Slack / Telegram / 转发 · 授权后只读写材料'
-      : section === 'more'
-        ? '日历连接 · 隐私 · 备份 · 出域记录'
-        : '自备密钥 · 手输模型 · 本地钥匙串';
+  const SECTION_META: Record<SettingsSection, { title: string; sub: string }> = {
+    models: { title: '模型', sub: '自备密钥 · 手输模型 · 本地钥匙串' },
+    im: { title: 'IM', sub: '飞书 / Slack / Telegram / 转发 · 授权后只读写材料' },
+    calendar: { title: '日历', sub: '本机与云日历连接 · 访问令牌存钥匙串' },
+    privacy: { title: '隐私', sub: '本地优先 · 出域最小化 · 分享脱敏' },
+    backup: { title: '备份', sub: '导出本机数据 · 不含密钥与 IM 凭证' },
+    desktop: { title: '桌面', sub: '菜单栏托盘 · 开机自启' },
+    egress: { title: '出域', sub: '发给模型的摘要记录 · 本地拆局不写入' },
+  };
+  const { title, sub } = SECTION_META[section] || SECTION_META.models;
 
   const goSection = (s: SettingsSection) => {
     if (!navigate) return;
-    if (s === 'models') navigate({ name: 'settingsModels' });
-    else if (s === 'im') navigate({ name: 'settingsIm' });
-    else navigate({ name: 'settingsMore' });
+    const tab = SETTINGS_TABS.find((t) => t.id === s);
+    if (tab) navigate(tab.to);
   };
 
   return (
@@ -308,34 +326,20 @@ export function SettingsPage({
         </div>
       </header>
       {navigate && (
-        <div className="settings-section-tabs" role="tablist" aria-label="设置分区">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'models'}
-            className={section === 'models' ? 'settings-tab on' : 'settings-tab'}
-            onClick={() => goSection('models')}
-          >
-            模型
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'im'}
-            className={section === 'im' ? 'settings-tab on' : 'settings-tab'}
-            onClick={() => goSection('im')}
-          >
-            IM
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'more'}
-            className={section === 'more' ? 'settings-tab on' : 'settings-tab'}
-            onClick={() => goSection('more')}
-          >
-            更多
-          </button>
+        <div className="settings-section-tabs settings-section-tabs-flat" role="tablist" aria-label="设置分区">
+          {SETTINGS_TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={section === t.id}
+              className={section === t.id ? 'settings-tab on' : 'settings-tab'}
+              data-testid={`settings-tab-${t.id}`}
+              onClick={() => goSection(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
       )}
 
@@ -534,40 +538,48 @@ export function SettingsPage({
         </>
       )}
 
-      {section === 'more' && (
+      {section === 'calendar' && (
         <>
-          <MageBubble mood="idle">日历连接、隐私与备份——不常改的放这里。战场三问在左侧「战场」。</MageBubble>
-
+          <MageBubble mood="idle">
+            连接本机或云日历。令牌只存本机钥匙串；没配不会假装已连接。
+          </MageBubble>
           <CalendarConnectPanel onStatus={(msg) => setStatus(msg)} />
+          {status && <div className="status">{status}</div>}
+        </>
+      )}
 
-          {navigate && (
-            <section className="panel" data-testid="settings-more-battlefield-link">
-              <h2>战场</h2>
-              <p className="muted small" style={{ fontWeight: 600, lineHeight: 1.5 }}>
-                生存环境三问已挪到主导航「战场」。
-                {world?.completed
-                  ? `当前：${world.who || '—'} · ${world.where || '—'}`
-                  : world?.skipped
-                    ? '尚未填写（曾跳过引导）'
-                    : '尚未填写'}
-              </p>
-              <Btn size="sm" onClick={() => navigate({ name: 'battlefield' })}>
-                打开战场 →
-              </Btn>
-            </section>
-          )}
-
-          <section className="panel">
-            <h2>隐私与出域</h2>
-            <p className="muted" style={{ fontWeight: 600, lineHeight: 1.55 }}>
-              材料默认留在本机。调用模型时只发送分析必需内容。密钥存系统钥匙串。分享默认强脱敏。
-            </p>
+      {section === 'privacy' && (
+        <>
+          <MageBubble mood="guide">数据默认留在本机；只有你主动拆局时才会按需出域。</MageBubble>
+          <section className="panel" data-testid="settings-privacy-panel">
+            <h2>隐私原则</h2>
+            <ul className="settings-plain-list">
+              <li>材料、事情、人物默认只存在本机。</li>
+              <li>调用模型时只发送分析必需内容。</li>
+              <li>模型密钥与 IM 凭证存在系统钥匙串。</li>
+              <li>分享默认强脱敏；战场三问在左侧「战场」。</li>
+            </ul>
+            {navigate && (
+              <div className="row-actions" style={{ marginTop: 12 }}>
+                <Btn size="sm" onClick={() => navigate({ name: 'battlefield' })}>
+                  打开战场 →
+                </Btn>
+                <Btn size="sm" variant="ghost" onClick={() => goSection('egress')}>
+                  看出域记录 →
+                </Btn>
+              </div>
+            )}
           </section>
+        </>
+      )}
 
+      {section === 'backup' && (
+        <>
+          <MageBubble mood="idle">定期导出一份本地备份。密钥不会写进备份文件。</MageBubble>
           <section className="panel" data-testid="settings-data-export">
-            <h2>数据备份</h2>
+            <h2>导出备份</h2>
             <p className="muted small" style={{ fontWeight: 600, lineHeight: 1.5 }}>
-              导出本机战场、事情、人物、项目、主意、分享等。不含模型密钥与 IM 凭证（钥匙串）。
+              包含战场、事情、人物、项目、主意、分享等。不含模型密钥与 IM 凭证（钥匙串）。
             </p>
             <Btn
               size="sm"
@@ -578,8 +590,14 @@ export function SettingsPage({
             >
               {exportBusy ? '导出中…' : '导出备份'}
             </Btn>
+            {status && <div className="status" style={{ marginTop: 10 }}>{status}</div>}
           </section>
+        </>
+      )}
 
+      {section === 'desktop' && (
+        <>
+          <MageBubble mood="idle">托盘与开机自启，方便马哥常驻。</MageBubble>
           <section className="panel" data-testid="settings-desktop-shell">
             <h2>桌面常驻</h2>
             <p className="muted small" style={{ fontWeight: 600, lineHeight: 1.5 }} data-testid="tray-note">
@@ -612,14 +630,22 @@ export function SettingsPage({
                 </Btn>
               )}
             </div>
+            {status && <div className="status" style={{ marginTop: 10 }}>{status}</div>}
           </section>
+        </>
+      )}
 
+      {section === 'egress' && (
+        <>
+          <MageBubble mood="guide">
+            这里是发给模型的摘要（已截断）。本地拆局不会产生记录。
+          </MageBubble>
           <section className="panel" data-testid="egress-audit-panel">
             <div className="page-header" style={{ marginBottom: 8 }}>
               <div>
                 <h2 style={{ margin: 0 }}>出域记录</h2>
                 <p className="muted small" style={{ margin: '4px 0 0' }}>
-                  查看某次发给模型的内容摘要（已截断，不含密钥）。本地拆局不会留下记录。
+                  不含密钥。配好密钥并成功拆局/给方案后会出现条目。
                 </p>
               </div>
               <div className="row-actions" style={{ marginTop: 0 }}>
@@ -649,14 +675,9 @@ export function SettingsPage({
               </div>
             </div>
             {auditErr && <div className="error">{auditErr}</div>}
-            {!auditOpen && audits.length === 0 && (
+            {audits.length === 0 && !auditErr && (
               <p className="muted" style={{ fontWeight: 600 }}>
-                点「刷新列表」加载。配好密钥并成功拆局/给方案后会出现条目。
-              </p>
-            )}
-            {audits.length === 0 && auditOpen && !auditErr && (
-              <p className="muted" style={{ fontWeight: 600 }}>
-                暂无出域记录。本地拆局不会写入。
+                {auditOpen ? '暂无出域记录。' : '加载中或暂无记录。'}
               </p>
             )}
             <ul className="master-list" style={{ marginTop: 8 }}>
@@ -670,7 +691,7 @@ export function SettingsPage({
                         {a.provider} · {a.model}
                       </span>
                       {a.caseId && (
-                        <span className="muted small">case:{a.caseId.slice(0, 12)}…</span>
+                        <span className="muted small">事情 {a.caseId.slice(0, 12)}…</span>
                       )}
                       <span className="muted small">约 {a.charCount} 字</span>
                     </div>
@@ -692,18 +713,19 @@ export function SettingsPage({
               ))}
             </ul>
           </section>
-          {status && <div className="status">{status}</div>}
         </>
       )}
     </div>
   );
 }
 
-/** 路由名 → 设置分区（旧 settings 落到模型设定） */
-export function settingsSectionFromRoute(
-  name: string,
-): SettingsSection {
+/** 路由名 → 设置分区（旧 settings / settingsMore 兼容） */
+export function settingsSectionFromRoute(name: string): SettingsSection {
   if (name === 'settingsIm') return 'im';
-  if (name === 'settingsMore') return 'more';
+  if (name === 'settingsCalendar' || name === 'settingsMore') return 'calendar';
+  if (name === 'settingsPrivacy') return 'privacy';
+  if (name === 'settingsBackup') return 'backup';
+  if (name === 'settingsDesktop') return 'desktop';
+  if (name === 'settingsEgress') return 'egress';
   return 'models';
 }

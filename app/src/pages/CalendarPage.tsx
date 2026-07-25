@@ -276,7 +276,7 @@ export function CalendarPage({
               ← 今天
             </Btn>
           )}
-          <Btn size="sm" variant="ghost" onClick={() => navigate({ name: 'settingsMore' })}>
+          <Btn size="sm" variant="ghost" onClick={() => navigate({ name: 'settingsCalendar' })}>
             连接日历
           </Btn>
           <Btn
@@ -357,7 +357,7 @@ export function CalendarPage({
               </li>
             ))}
           </ul>
-          <Btn size="sm" onClick={() => navigate({ name: 'settingsMore' })}>
+          <Btn size="sm" onClick={() => navigate({ name: 'settingsCalendar' })}>
             去设置连接云日历
           </Btn>
         </div>

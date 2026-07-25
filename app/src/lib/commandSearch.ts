@@ -46,9 +46,29 @@ const ACTIONS: { id: string; title: string; keywords: string[] }[] = [
     keywords: ['im', '飞书', 'telegram', 'slack', '机器人', '对接', '连接器'],
   },
   {
-    id: 'action:settingsMore',
-    title: '设置 · 更多',
-    keywords: ['出域', '审计', '隐私', '更多设置', '日历连接'],
+    id: 'action:settingsCalendar',
+    title: '设置 · 日历',
+    keywords: ['日历连接', 'google', 'outlook', '云日历', 'calendar'],
+  },
+  {
+    id: 'action:settingsPrivacy',
+    title: '设置 · 隐私',
+    keywords: ['隐私', '脱敏', '本地'],
+  },
+  {
+    id: 'action:settingsBackup',
+    title: '设置 · 备份',
+    keywords: ['备份', '导出', 'json'],
+  },
+  {
+    id: 'action:settingsDesktop',
+    title: '设置 · 桌面',
+    keywords: ['托盘', '开机', '自启', '桌面'],
+  },
+  {
+    id: 'action:settingsEgress',
+    title: '设置 · 出域',
+    keywords: ['出域', '审计', '记录'],
   },
   { id: 'action:idealMage', title: '你心目中的马哥', keywords: ['马哥', '语气', '风格', 'tone'] },
 ];

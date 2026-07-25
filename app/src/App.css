@@ -564,9 +564,10 @@ select:not(.select-native-sr) {
   max-width: none;
 }
 
-/* 设置分区 Tab */
+/* 设置分区 Tab（铺平：可换行） */
 .settings-section-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 4px;
   margin: 0 0 14px;
@@ -574,11 +575,15 @@ select:not(.select-native-sr) {
   border: 2px solid #1a120c;
   border-radius: 12px;
   box-shadow: 2px 2px 0 #1a120c;
-  max-width: 360px;
+  max-width: 560px;
+}
+.settings-section-tabs-flat {
+  max-width: 640px;
 }
 .settings-tab {
-  flex: 1;
-  padding: 8px 10px;
+  flex: 0 0 auto;
+  min-width: 64px;
+  padding: 8px 12px;
   border-radius: 8px;
   font-size: 13px;
   font-weight: 800;
@@ -590,6 +595,16 @@ select:not(.select-native-sr) {
 .settings-tab.on {
   background: #4a3a2c;
   color: #fff8ec;
+}
+.settings-plain-list {
+  margin: 8px 0 0;
+  padding-left: 1.2em;
+  font-weight: 600;
+  line-height: 1.65;
+  color: #3a2e24;
+}
+.settings-plain-list li {
+  margin-bottom: 4px;
 }
 
 .app-main {

@@ -307,4 +307,10 @@ export type Route =
   | { name: 'settings' }
   | { name: 'settingsModels' }
   | { name: 'settingsIm' }
+  | { name: 'settingsCalendar' }
+  | { name: 'settingsPrivacy' }
+  | { name: 'settingsBackup' }
+  | { name: 'settingsDesktop' }
+  | { name: 'settingsEgress' }
+  /** @deprecated 落到 settingsCalendar */
   | { name: 'settingsMore' };

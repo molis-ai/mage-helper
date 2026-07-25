@@ -877,15 +877,15 @@ pub fn desktop_show_pet_inner(app: &tauri::AppHandle, hide_main: bool) -> Result
     let pet = app
         .get_webview_window("pet")
         .ok_or_else(|| "桌宠窗口未创建".to_string())?;
-    // 紧凑态
-    let _ = pet.set_size(LogicalSize::new(96.0, 96.0));
+    // 紧凑态（仅圆头，可拖可点）
+    let _ = pet.set_size(LogicalSize::new(100.0, 100.0));
     // 尽量贴右下角（主屏逻辑坐标近似）
     if let Ok(Some(m)) = app.primary_monitor() {
         let size = m.size();
         let scale = m.scale_factor();
         let w = size.width as f64 / scale;
         let h = size.height as f64 / scale;
-        let _ = pet.set_position(LogicalPosition::new(w - 120.0, h - 160.0));
+        let _ = pet.set_position(LogicalPosition::new(w - 130.0, h - 170.0));
     }
     let _ = pet.set_always_on_top(true);
     let _ = pet.show();

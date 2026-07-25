@@ -42,12 +42,16 @@ pub struct EntitySignals {
     pub person_cares: Vec<String>,
     /// 与 person_names 对齐的备注
     pub person_notes: Vec<String>,
+    /// 与 person_names 对齐：是否本案挂接
+    pub person_linked: Vec<bool>,
     pub project_names: Vec<String>,
     /// 与 project_names 对齐：目标 / 风险 / 卡点 / 决策（各自已 join）
     pub project_goals: Vec<String>,
     pub project_risks: Vec<String>,
     pub project_blockers: Vec<String>,
     pub project_decisions: Vec<String>,
+    /// 与 project_names 对齐：是否本案挂接
+    pub project_linked: Vec<bool>,
 }
 
 fn take_join(items: &[String], max_items: usize, max_chars: usize) -> String {
@@ -98,6 +102,8 @@ impl EntitySignals {
             s.person_roles.push(p.role_hint.clone());
             s.person_how.push(p.how_to_work.clone());
             s.person_cares.push(p.cares_about.clone());
+            s.person_linked
+                .push(prefer_person_ids.iter().any(|id| id == &p.id));
             let mut note = p.notes.clone();
             if !p.candidate_updates.is_empty() {
                 let last = p.candidate_updates.last().map(|x| x.as_str()).unwrap_or("");
@@ -126,11 +132,13 @@ impl EntitySignals {
             s.project_names.push(p.name.clone());
             s.project_goals.push(p.goal_one_liner.clone());
             s.project_risks
-                .push(take_join(&p.risks, 5, 120));
+                .push(take_join(&p.risks, 6, 160));
             s.project_blockers
-                .push(take_join(&p.blockers, 5, 120));
+                .push(take_join(&p.blockers, 6, 160));
             s.project_decisions
-                .push(take_join(&p.decisions, 4, 100));
+                .push(take_join(&p.decisions, 5, 140));
+            s.project_linked
+                .push(prefer_project_ids.iter().any(|id| id == &p.id));
         }
         s
     }
@@ -157,14 +165,22 @@ impl EntitySignals {
                     let how = self.person_how.get(i).map(|s| s.as_str()).unwrap_or("");
                     let cares = self.person_cares.get(i).map(|s| s.as_str()).unwrap_or("");
                     let notes = self.person_notes.get(i).map(|s| s.as_str()).unwrap_or("");
-                    if notes.is_empty() {
-                        format!("- {n}（{role}）合作:{how} 关心:{cares}")
+                    let mark = if self.person_linked.get(i).copied().unwrap_or(false) {
+                        "[本案]"
                     } else {
-                        format!("- {n}（{role}）合作:{how} 关心:{cares} 备注:{notes}")
+                        ""
+                    };
+                    if notes.is_empty() {
+                        format!("- {mark}{n}（{role}）合作:{how} 关心:{cares}")
+                    } else {
+                        format!("- {mark}{n}（{role}）合作:{how} 关心:{cares} 备注:{notes}")
                     }
                 })
                 .collect();
-            parts.push(format!("已知人物：\n{}", lines.join("\n")));
+            parts.push(format!(
+                "已知人物（写话术请适配「合作/关心」；缺画像可用 get_person 补全）：\n{}",
+                lines.join("\n")
+            ));
         }
         if !self.project_names.is_empty() {
             let lines: Vec<String> = self
@@ -184,12 +200,20 @@ impl EntitySignals {
                         .get(i)
                         .map(|s| s.as_str())
                         .unwrap_or("");
+                    let mark = if self.project_linked.get(i).copied().unwrap_or(false) {
+                        "[本案]"
+                    } else {
+                        ""
+                    };
                     format!(
-                        "- {n} 目标:{goal} 风险:[{risks}] 卡点:[{blockers}] 决策:[{decisions}]"
+                        "- {mark}{n} 目标:{goal} 风险:[{risks}] 卡点:[{blockers}] 决策:[{decisions}]"
                     )
                 })
                 .collect();
-            parts.push(format!("已知项目：\n{}", lines.join("\n")));
+            parts.push(format!(
+                "已知项目（方案 caution 须吸收卡点/待决策；可用 get_project 深化）：\n{}",
+                lines.join("\n")
+            ));
         }
         parts.join("\n")
     }

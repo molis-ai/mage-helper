@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
+  addCaseMaterial,
   analyzeCase,
   createRescueCase,
   desktopPetSetMode,
@@ -9,16 +10,20 @@ import {
   getStoredModel,
   getStoredProvider,
   setCaseGoal,
+  updateCaseFacts,
 } from '../lib/ipc';
 import { pipelineNoteForUi, pipelineNoteIsLocalFallback } from '../lib/pipelineNoteUi';
-import type { Case } from '../lib/types';
+import type { Case, Fact } from '../lib/types';
 import './PetApp.css';
 
 const PET_AVATAR = '/avatars/mage-4.jpg';
 
 type Mode = 'compact' | 'open';
-/** 桌宠完整产品路径：输入 → 拆局 →（可选）确认意图 → 方案结果 */
-type Phase = 'input' | 'busy' | 'intent' | 'result';
+/**
+ * 桌宠路径（对齐主窗能力，交互在气泡里完成）：
+ * 输入 → 拆局 →（可选）补充信息 / 确认意图 → 方案结果
+ */
+type Phase = 'input' | 'busy' | 'supplement' | 'intent' | 'result';
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -59,6 +64,10 @@ export function PetApp() {
   const [customGoal, setCustomGoal] = useState('');
   const [result, setResult] = useState<Case | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
+  /** 待补充：缺的事实文案 + 用户补充输入 */
+  const [missingHints, setMissingHints] = useState<string[]>([]);
+  const [caseFacts, setCaseFacts] = useState<Fact[]>([]);
+  const [supplement, setSupplement] = useState('');
 
   const dragRef = useRef<{
     x: number;
@@ -105,9 +114,17 @@ export function PetApp() {
     setIntentOpts([]);
     setCustomGoal('');
     setDraftTitle('');
+    setMissingHints([]);
+    setCaseFacts([]);
+    setSupplement('');
     setErr(null);
     setNote(null);
     setStage('');
+  };
+
+  const applyNote = (c: Case) => {
+    const ui = pipelineNoteForUi(c.pipelineNote);
+    if (ui) setNote(ui);
   };
 
   const finishWithAdvice = async (id: string, goal: string | null) => {
@@ -120,12 +137,7 @@ export function PetApp() {
       const c = await generateAdvice(id, goal, provider, model);
       setResult(c);
       setPhase('result');
-      const ui = pipelineNoteForUi(c.pipelineNote);
-      if (ui && pipelineNoteIsLocalFallback(c.pipelineNote)) {
-        setNote(ui);
-      } else if (ui) {
-        setNote(ui);
-      }
+      applyNote(c);
     } catch (e) {
       setErr(String(e));
       setPhase('input');
@@ -133,6 +145,59 @@ export function PetApp() {
       setBusy(false);
       setStage('');
     }
+  };
+
+  /** 拆局结果分支：待补充 / 待确认意图 / 直接出方案（不改主窗，仅桌宠内完成） */
+  const branchAfterAnalyze = async (c: Case) => {
+    setDraftTitle(c.title || '');
+    setCaseId(c.id);
+    setCaseFacts(c.facts || []);
+
+    // 1) 内容不够 → 桌宠内补充入口（主窗工作台路径不变）
+    if (c.status === 'need_input') {
+      const missing = (c.facts || [])
+        .filter((f) => f.status === 'missing' || f.status === 'unknown')
+        .map((f) => f.text)
+        .filter(Boolean);
+      setMissingHints(missing);
+      setSupplement('');
+      setCustomGoal(
+        c.goal?.trim() ||
+          c.intentOptions?.[0] ||
+          '把眼前这事推进到可执行的下一步',
+      );
+      setPhase('supplement');
+      setNote(
+        missing.length
+          ? '还差一点关键信息。在下面补一句即可，不必回主窗。'
+          : '材料偏少。可再补一句，或先按现有情况出方案。',
+      );
+      setBusy(false);
+      setStage('');
+      return;
+    }
+
+    // 2) 意图不清 → 确认目标
+    if (c.status === 'need_intent' || (c.needsIntent && !c.goal?.trim())) {
+      const opts =
+        c.intentOptions?.length && c.intentOptions.some((x) => x.trim())
+          ? c.intentOptions.filter((x) => x.trim())
+          : DEFAULT_INTENTS;
+      setIntentOpts(opts);
+      setCustomGoal(c.goal || '');
+      setPhase('intent');
+      setNote('请确认你最想保住什么，确认后出可抄方案。');
+      setBusy(false);
+      setStage('');
+      return;
+    }
+
+    // 3) 可直接出方案
+    const goal = c.goal?.trim() || '把眼前这事推进到可执行的下一步';
+    if (!c.goal?.trim()) {
+      await setCaseGoal(c.id, goal);
+    }
+    await finishWithAdvice(c.id, goal);
   };
 
   const runRescue = async () => {
@@ -152,63 +217,74 @@ export function PetApp() {
       setCaseId(draft.id);
       setStage('正在拆局…');
       const c = await analyzeCase(draft.id, provider, model);
-      setDraftTitle(c.title || '');
-      setCaseId(c.id);
-
-      // 需要用户确认意图 → 停住给选项（不再自动替用户选）
-      if (c.status === 'need_intent' || c.needsIntent) {
-        const opts =
-          c.intentOptions?.length && c.intentOptions.some((x) => x.trim())
-            ? c.intentOptions.filter((x) => x.trim())
-            : DEFAULT_INTENTS;
-        setIntentOpts(opts);
-        setCustomGoal(c.goal || '');
-        setPhase('intent');
-        setNote('请确认你最想保住什么，确认后出可抄方案。');
-        setBusy(false);
-        setStage('');
-        return;
-      }
-
-      // 还缺关键输入：允许「就这些，继续」或回去改
-      if (c.status === 'need_input') {
-        const missing = (c.facts || [])
-          .filter((f) => f.status === 'missing' || f.status === 'unknown')
-          .map((f) => f.text)
-          .filter(Boolean);
-        setIntentOpts(
-          missing.length
-            ? missing.map((t) => `补充：${t}`)
-            : ['信息还不全，但我先按现有情况出方案'],
-        );
-        // 把「继续出方案」做成可选意图
-        const continueGoal =
-          c.goal?.trim() ||
-          c.intentOptions?.[0] ||
-          '把眼前这事推进到可执行的下一步';
-        setCustomGoal(continueGoal);
-        setPhase('intent');
-        setNote(
-          missing.length
-            ? `还缺一些信息（可先不管）：${missing.slice(0, 2).join('；')}`
-            : '材料偏少。可补一句，或直接按现有情况出方案。',
-        );
-        setBusy(false);
-        setStage('');
-        return;
-      }
-
-      // 已有目标 → 直接出方案
-      const goal = c.goal?.trim() || '把眼前这事推进到可执行的下一步';
-      if (!c.goal?.trim()) {
-        await setCaseGoal(c.id, goal);
-      }
-      await finishWithAdvice(c.id, goal);
+      await branchAfterAnalyze(c);
     } catch (e) {
       setErr(String(e));
       setPhase('input');
       setBusy(false);
       setStage('');
+    }
+  };
+
+  /** 桌宠内补充：写入材料 → 重拆 → 再分支 */
+  const submitSupplement = async () => {
+    const text = supplement.trim();
+    if (!text || !caseId || busy) return;
+    setBusy(true);
+    setErr(null);
+    setNote(null);
+    setPhase('busy');
+    setStage('记下补充…');
+    const provider = getStoredProvider();
+    const model = getStoredModel();
+    try {
+      await addCaseMaterial(caseId, {
+        id: `mat-pet-${Date.now()}`,
+        kind: 'note',
+        raw: text,
+        parsed: null,
+        localOnly: true,
+      });
+      // 缺项事实标成已确认（用户已补上下文）
+      if (caseFacts.some((f) => f.status === 'missing' || f.status === 'unknown')) {
+        const facts = caseFacts.map((f) =>
+          f.status === 'missing' || f.status === 'unknown'
+            ? { ...f, status: 'confirmed' }
+            : f,
+        );
+        facts.push({ status: 'confirmed', text: text });
+        await updateCaseFacts(caseId, facts);
+      }
+      setStage('根据补充再拆…');
+      const c = await analyzeCase(caseId, provider, model);
+      setSupplement('');
+      await branchAfterAnalyze(c);
+    } catch (e) {
+      setErr(String(e));
+      setPhase('supplement');
+      setBusy(false);
+      setStage('');
+    }
+  };
+
+  /** 不补了，按现有情况出方案 */
+  const skipSupplementAndAdvise = async () => {
+    if (!caseId || busy) return;
+    const goal =
+      customGoal.trim() || '把眼前这事推进到可执行的下一步';
+    setBusy(true);
+    setErr(null);
+    try {
+      if (!customGoal.trim()) {
+        await setCaseGoal(caseId, goal);
+      } else {
+        await setCaseGoal(caseId, goal);
+      }
+      await finishWithAdvice(caseId, goal);
+    } catch (e) {
+      setErr(String(e));
+      setPhase('supplement');
+      setBusy(false);
     }
   };
 
@@ -220,10 +296,12 @@ export function PetApp() {
     setNote(null);
     try {
       setStage('锁定目标…');
+      setPhase('busy');
       await setCaseGoal(caseId, g);
       await finishWithAdvice(caseId, g);
     } catch (e) {
       setErr(String(e));
+      setPhase('intent');
       setBusy(false);
       setStage('');
     }
@@ -315,13 +393,15 @@ export function PetApp() {
             <div className="pet-bubble-title">
               <span className="pet-bubble-who">马哥</span>
               <span className="pet-bubble-sub">
-                {phase === 'intent'
-                  ? '请确认后再出方案'
-                  : phase === 'result'
-                    ? '可抄话 + 策略'
-                    : phase === 'busy'
-                      ? stage || '处理中…'
-                      : '说完破事，我给你可抄的'}
+                {phase === 'supplement'
+                  ? '还差一点信息'
+                  : phase === 'intent'
+                    ? '请确认后再出方案'
+                    : phase === 'result'
+                      ? '可抄话 + 策略'
+                      : phase === 'busy'
+                        ? stage || '处理中…'
+                        : '说完破事，我给你可抄的'}
               </span>
               <button
                 type="button"
@@ -392,7 +472,73 @@ export function PetApp() {
               </div>
             )}
 
-            {/* 待确认意图 / 继续 */}
+            {/* 待补充：桌宠内补一句，不必回主窗 */}
+            {phase === 'supplement' && (
+              <div className="pet-supplement" data-testid="pet-supplement">
+                {draftTitle && (
+                  <p className="pet-draft-title">关于：{draftTitle}</p>
+                )}
+                <p className="pet-label">还差这些（补一句就行）</p>
+                {missingHints.length > 0 ? (
+                  <ul className="pet-missing-list">
+                    {missingHints.slice(0, 4).map((h) => (
+                      <li key={h}>{h}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="pet-judge muted">材料有点薄，再补一句更准。</p>
+                )}
+                <label className="pet-label" htmlFor="pet-supplement">
+                  补充内容
+                </label>
+                <textarea
+                  id="pet-supplement"
+                  className="pet-input"
+                  rows={3}
+                  value={supplement}
+                  disabled={busy}
+                  placeholder="例如：对方是谁、deadline、你卡在哪…"
+                  onChange={(e) => setSupplement(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && supplement.trim()) {
+                      e.preventDefault();
+                      void submitSupplement();
+                    }
+                  }}
+                />
+                <div className="pet-actions">
+                  <button
+                    type="button"
+                    className="pet-primary"
+                    disabled={busy || !supplement.trim()}
+                    onClick={() => void submitSupplement()}
+                  >
+                    {busy ? stage || '处理中…' : '补上并继续'}
+                  </button>
+                  <button
+                    type="button"
+                    className="pet-ghost"
+                    disabled={busy}
+                    onClick={() => void skipSupplementAndAdvise()}
+                  >
+                    先不管，直接出方案
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="pet-linkish"
+                  disabled={busy}
+                  onClick={() => {
+                    setPhase('input');
+                    setNote(null);
+                  }}
+                >
+                  返回改原文
+                </button>
+              </div>
+            )}
+
+            {/* 待确认意图 */}
             {phase === 'intent' && (
               <div className="pet-intent" data-testid="pet-intent">
                 {draftTitle && (
@@ -406,17 +552,9 @@ export function PetApp() {
                       type="button"
                       className="pet-intent-opt"
                       disabled={busy}
-                      onClick={() =>
-                        void confirmIntent(
-                          opt.startsWith('补充：')
-                            ? customGoal || '把眼前这事推进到可执行的下一步'
-                            : opt,
-                        )
-                      }
+                      onClick={() => void confirmIntent(opt)}
                     >
-                      {opt.startsWith('补充：')
-                        ? `先不管，直接出方案`
-                        : opt}
+                      {opt}
                     </button>
                   ))}
                 </div>

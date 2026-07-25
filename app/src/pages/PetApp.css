@@ -393,6 +393,31 @@ html.pet-mode #root {
   background: #fff;
   font-family: inherit;
 }
+
+.pet-missing-list {
+  margin: 0 0 4px;
+  padding-left: 1.2em;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: #3a2e24;
+}
+.pet-linkish {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 12px;
+  font-weight: 800;
+  color: #8a5a10;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.pet-linkish:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 .pet-speech,
 .pet-judge {
   margin: 0;

@@ -95,10 +95,13 @@ export function CalendarPage({
   provider,
   model,
   navigate,
+  embedded = false,
 }: {
   provider: string;
   model: string | null;
   navigate: (r: Route) => void;
+  /** 嵌在「事情」Tab 内 */
+  embedded?: boolean;
 }) {
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()));
   const [rangeDays, setRangeDays] = useState(7);
@@ -248,7 +251,10 @@ export function CalendarPage({
   );
 
   return (
-    <div className="page calendar-page" data-testid="calendar-page">
+    <div
+      className={embedded ? 'matters-embed calendar-page' : 'page calendar-page'}
+      data-testid="calendar-page"
+    >
       <ConfirmDialog
         open={!!pendingDelete}
         title={pendingDelete ? `删除「${pendingDelete.title}」？` : ''}
@@ -261,13 +267,15 @@ export function CalendarPage({
 
       <header className="page-header">
         <div>
-          <h1>日历</h1>
+          <h1>{embedded ? '日程' : '日历'}</h1>
           <p className="sub">本机日历 · 试用日历 · Google / Outlook / 飞书</p>
         </div>
         <div className="row-actions" style={{ marginTop: 0 }}>
-          <Btn size="sm" variant="ghost" onClick={() => navigate({ name: 'today' })}>
-            ← 今天
-          </Btn>
+          {!embedded && (
+            <Btn size="sm" variant="ghost" onClick={() => navigate({ name: 'today' })}>
+              ← 今天
+            </Btn>
+          )}
           <Btn size="sm" variant="ghost" onClick={() => navigate({ name: 'settingsMore' })}>
             连接日历
           </Btn>

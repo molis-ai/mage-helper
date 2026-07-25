@@ -5,11 +5,13 @@ import {
   getStoredModel,
   getStoredProvider,
   getWorld,
+  imStatus,
   listProviders,
   ocrImageToCase,
   resolveModelForProvider,
   setStoredModelForProvider,
   setStoredProvider,
+  type ImStatus,
   type ProviderInfo,
   type WorldProfile,
 } from './lib/ipc';
@@ -23,13 +25,13 @@ import { Onboarding } from './pages/Onboarding';
 import { Today } from './pages/Today';
 import { Rescue } from './pages/Rescue';
 import { CaseWorkbench } from './pages/CaseWorkbench';
-import { Cases } from './pages/Cases';
+import { MattersPage } from './pages/MattersPage';
 import { People } from './pages/People';
 import { Projects } from './pages/Projects';
 import { Ideas } from './pages/Ideas';
 import { SettingsPage, settingsSectionFromRoute } from './pages/SettingsPage';
 import { IdealMagePage } from './pages/IdealMagePage';
-import { CalendarPage } from './pages/CalendarPage';
+import { BattlefieldPage } from './pages/BattlefieldPage';
 import { MageAvatar } from './components/MageAvatar';
 import { CommandPalette } from './components/CommandPalette';
 import {
@@ -38,21 +40,18 @@ import {
 } from './lib/routeKeys';
 import './App.css';
 
-const NAV_MAIN: { id: string; label: string; route: Route }[] = [
-  { id: 'today', label: '今天', route: { name: 'today' } },
-  { id: 'calendar', label: '日历', route: { name: 'calendar' } },
-  { id: 'cases', label: '事情', route: { name: 'cases' } },
+/** 主工作区：高频 */
+const NAV_CORE: { id: string; label: string; route: Route }[] = [
+  { id: 'cases', label: '事情', route: { name: 'cases', tab: 'list' } },
   { id: 'people', label: '人物', route: { name: 'people' } },
   { id: 'projects', label: '项目', route: { name: 'projects' } },
-  { id: 'ideas', label: '主意库', route: { name: 'ideas' } },
-  { id: 'idealMage', label: '你心目中的马哥', route: { name: 'idealMage' } },
+  { id: 'battlefield', label: '战场', route: { name: 'battlefield' } },
 ];
 
-/** 系统区：与主导航平铺，缩短设置路径 */
-const NAV_SYSTEM: { id: string; label: string; route: Route }[] = [
-  { id: 'settingsModels', label: '模型设定', route: { name: 'settingsModels' } },
-  { id: 'settingsIm', label: 'IM 对接', route: { name: 'settingsIm' } },
-  { id: 'settingsMore', label: '更多设置', route: { name: 'settingsMore' } },
+/** 主目录底部：灵感与偏好 */
+const NAV_TAIL: { id: string; label: string; route: Route }[] = [
+  { id: 'ideas', label: '主意库', route: { name: 'ideas' } },
+  { id: 'idealMage', label: '你心目中的马哥', route: { name: 'idealMage' } },
 ];
 
 function isEditableTarget(t: EventTarget | null): boolean {
@@ -73,8 +72,8 @@ function App() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [captureNote, setCaptureNote] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
-  /** 通知 CaseWorkbench 材料已从壳层加入 */
   const [materialBump, setMaterialBump] = useState(0);
+  const [im, setIm] = useState<ImStatus | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -104,6 +103,11 @@ function App() {
         if (!w.skipped && !w.completed) {
           setRoute({ name: 'onboarding' });
         }
+        try {
+          setIm(await imStatus());
+        } catch {
+          setIm(null);
+        }
       } catch {
         setWorld({
           who: '',
@@ -118,10 +122,14 @@ function App() {
         setReady(true);
       }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const navigate = useCallback((r: Route) => {
+    // 旧日历入口 → 事情·日历 Tab
+    if (r.name === 'calendar') {
+      setRoute({ name: 'cases', tab: 'calendar' });
+      return;
+    }
     setRoute(r);
   }, []);
 
@@ -177,7 +185,7 @@ function App() {
         setMaterialBump((n) => n + 1);
         flashCapture('✓ 图片已识别并写入当前事情材料');
       } catch (e) {
-        flashCapture(`图片识别失败（事情保留，可粘贴文字继续）：${e}`);
+        flashCapture(`识别失败：${e}`);
       }
     },
     [route, activeProvider, activeModel],
@@ -188,48 +196,41 @@ function App() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCmdOpen(true);
-        return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
+        if (isEditableTarget(e.target)) return;
         e.preventDefault();
-        setRoute({ name: 'rescue' });
-        return;
-      }
-      if (e.key === 'Escape' && cmdOpen) {
-        e.preventDefault();
-        setCmdOpen(false);
+        navigate({ name: 'rescue' });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [cmdOpen]);
+  }, [navigate]);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
-      if (cmdOpen) return;
       if (isEditableTarget(e.target)) return;
       const items = e.clipboardData?.items;
       if (items) {
-        for (let i = 0; i < items.length; i++) {
-          const it = items[i];
+        for (const it of items) {
           if (it.type.startsWith('image/')) {
-            const file = it.getAsFile();
-            if (file) {
+            const f = it.getAsFile();
+            if (f) {
               e.preventDefault();
-              void applyCaptureImage(file);
+              void applyCaptureImage(f);
               return;
             }
           }
         }
       }
-      const text = e.clipboardData?.getData('text/plain') || '';
-      if (!shouldCaptureText(text)) return;
+      const text = e.clipboardData?.getData('text/plain')?.trim();
+      if (!text || !shouldCaptureText(text)) return;
       e.preventDefault();
       void applyCaptureText(text, 'paste');
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [applyCaptureText, applyCaptureImage, cmdOpen]);
+  }, [applyCaptureText, applyCaptureImage]);
 
   const onWorldDone = (w: WorldProfile) => {
     setWorld(w);
@@ -251,12 +252,21 @@ function App() {
   }
 
   const navActive = (id: string) => {
-    if (route.name === 'case') return id === 'cases';
+    if (route.name === 'case' || route.name === 'cases' || route.name === 'calendar') {
+      return id === 'cases';
+    }
     if (route.name === 'rescue') return id === 'rescue';
     if (route.name === 'peopleDetail') return id === 'people';
     if (route.name === 'projectsDetail') return id === 'projects';
     if (route.name === 'ideasDetail') return id === 'ideas';
-    if (route.name === 'settings') return id === 'settingsModels';
+    if (
+      route.name === 'settings' ||
+      route.name === 'settingsModels' ||
+      route.name === 'settingsIm' ||
+      route.name === 'settingsMore'
+    ) {
+      return id === 'settings';
+    }
     return route.name === id;
   };
 
@@ -268,6 +278,40 @@ function App() {
 
   const activePreset = providers.find((p) => p.id === activeProvider);
   const keyReady = activePreset?.has_key ?? false;
+  const anyKey = providers.some((p) => p.has_key);
+  const imReady = !!(
+    im?.enabled &&
+    (im.hasToken ||
+      im.has_token ||
+      im.hasFeishuCreds ||
+      im.has_feishu_creds ||
+      im.hasSlackCreds ||
+      im.has_slack_creds)
+  );
+  const battlefieldReady = !!(world?.completed || world?.skipped);
+  const setupNeedsAttention = !anyKey || !imReady;
+  const settingsAlertCount = (!anyKey ? 1 : 0) + (!imReady ? 1 : 0);
+
+  const refreshImQuiet = async () => {
+    try {
+      setIm(await imStatus());
+    } catch {
+      /* ignore */
+    }
+  };
+
+  // 进出设置时刷新 IM 状态（叹号/引导用）
+  useEffect(() => {
+    if (
+      route.name === 'settings' ||
+      route.name === 'settingsModels' ||
+      route.name === 'settingsIm' ||
+      route.name === 'settingsMore' ||
+      route.name === 'today'
+    ) {
+      void refreshImQuiet();
+    }
+  }, [route.name]);
 
   return (
     <div
@@ -316,7 +360,7 @@ function App() {
             <div className="brand-sub">少绕弯，少背锅</div>
           </div>
         </div>
-        <nav>
+        <nav className="nav-rail-body">
           <button
             type="button"
             className={navActive('today') ? 'nav-item active' : 'nav-item'}
@@ -331,20 +375,7 @@ function App() {
           >
             ⚡ 救个急
           </button>
-          {NAV_MAIN.filter((n) => n.id !== 'today').map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={navActive(item.id) ? 'nav-item active' : 'nav-item'}
-              onClick={() => navigate(item.route)}
-            >
-              {item.label}
-            </button>
-          ))}
-          <div className="nav-section-label" aria-hidden>
-            系统
-          </div>
-          {NAV_SYSTEM.map((item) => (
+          {NAV_CORE.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -352,23 +383,83 @@ function App() {
               data-nav={item.id}
               onClick={() => navigate(item.route)}
             >
+              <span className="nav-item-label">{item.label}</span>
+              {item.id === 'battlefield' && !battlefieldReady && (
+                <span className="nav-badge" title="建议填写战场" aria-label="待设置">
+                  !
+                </span>
+              )}
+            </button>
+          ))}
+
+          <div className="nav-section-label" aria-hidden>
+            灵感
+          </div>
+          {NAV_TAIL.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={
+                navActive(item.id) ? 'nav-item nav-item-soft active' : 'nav-item nav-item-soft'
+              }
+              data-nav={item.id}
+              onClick={() => navigate(item.route)}
+            >
               {item.label}
             </button>
           ))}
         </nav>
+
         <div className="nav-foot">
-          <div className={keyReady ? 'ok' : 'warn'}>
-            {keyReady ? '● 本地 · 模型已配' : '● 本地 · 未配模型'}
-          </div>
           <button
             type="button"
-            className="nav-item"
-            style={{ marginTop: 8, fontSize: 12, padding: '6px 10px' }}
+            className="nav-item nav-search"
             onClick={() => setCmdOpen(true)}
             title="⌘K / Ctrl+K"
           >
             搜索 ⌘K
           </button>
+          <button
+            type="button"
+            className={navActive('settings') ? 'nav-item active' : 'nav-item'}
+            data-nav="settings"
+            data-testid="nav-settings"
+            onClick={() => navigate({ name: 'settingsModels' })}
+          >
+            <span className="nav-item-label">设置</span>
+            {setupNeedsAttention && (
+              <span className="nav-badge" title="有配置待完成" aria-label="待配置">
+                {settingsAlertCount > 1 ? settingsAlertCount : '!'}
+              </span>
+            )}
+          </button>
+          {setupNeedsAttention && (
+            <div className="nav-setup-hints" data-testid="nav-setup-hints">
+              {!anyKey && (
+                <button
+                  type="button"
+                  className="nav-setup-hint"
+                  onClick={() => navigate({ name: 'settingsModels' })}
+                >
+                  <span className="nav-badge sm">!</span>
+                  模型密钥未配
+                </button>
+              )}
+              {!imReady && (
+                <button
+                  type="button"
+                  className="nav-setup-hint"
+                  onClick={() => navigate({ name: 'settingsIm' })}
+                >
+                  <span className="nav-badge sm">!</span>
+                  IM 未启用
+                </button>
+              )}
+            </div>
+          )}
+          <div className={keyReady ? 'nav-status ok' : 'nav-status warn'}>
+            {keyReady ? '本地 · 模型已配' : '本地 · 未配模型'}
+          </div>
         </div>
       </aside>
 
@@ -383,7 +474,7 @@ function App() {
                 className="linkish"
                 onClick={() => navigate({ name: 'settingsModels' })}
               >
-                模型设定
+                设置 · 模型
               </button>
               贴上密钥。
             </span>
@@ -403,8 +494,15 @@ function App() {
           {route.name === 'today' && (
             <Today provider={activeProvider} model={activeModel} navigate={navigate} />
           )}
-          {route.name === 'calendar' && (
-            <CalendarPage
+          {(route.name === 'cases' || route.name === 'calendar') && (
+            <MattersPage
+              tab={
+                route.name === 'calendar'
+                  ? 'calendar'
+                  : route.tab === 'calendar'
+                    ? 'calendar'
+                    : 'list'
+              }
               provider={activeProvider}
               model={activeModel}
               navigate={navigate}
@@ -428,7 +526,6 @@ function App() {
               materialBump={materialBump}
             />
           )}
-          {route.name === 'cases' && <Cases navigate={navigate} />}
           {(route.name === 'people' || route.name === 'peopleDetail') && (
             <People
               detailId={peopleDetailIdFromRoute(route)}
@@ -458,6 +555,14 @@ function App() {
               }}
             />
           )}
+          {route.name === 'battlefield' && (
+            <BattlefieldPage
+              navigate={navigate}
+              onWorldChange={(w) => {
+                setWorld(w);
+              }}
+            />
+          )}
           {isSettingsRoute && (
             <SettingsPage
               section={settingsSectionFromRoute(route.name)}
@@ -478,7 +583,14 @@ function App() {
         </div>
       </div>
 
-      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} navigate={navigate} />
+      <CommandPalette
+        open={cmdOpen}
+        onClose={() => {
+          setCmdOpen(false);
+          void refreshImQuiet();
+        }}
+        navigate={navigate}
+      />
     </div>
   );
 }

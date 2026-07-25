@@ -76,7 +76,14 @@ function Section({
   );
 }
 
-export function Cases({ navigate }: { navigate: (r: Route) => void }) {
+export function Cases({
+  navigate,
+  embedded = false,
+}: {
+  navigate: (r: Route) => void;
+  /** 嵌在「事情」Tab 内时隐藏外层 page 壳 */
+  embedded?: boolean;
+}) {
   const [groups, setGroups] = useState<CaseGroups | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
@@ -147,8 +154,8 @@ export function Cases({ navigate }: { navigate: (r: Route) => void }) {
     }
   };
 
-  return (
-    <div className="page entity-page">
+  const body = (
+    <>
       <ConfirmDialog
         open={!!pendingDelete}
         title={pendingDelete ? `删除事情「${pendingDelete.title || '未命名'}」？` : ''}
@@ -159,7 +166,7 @@ export function Cases({ navigate }: { navigate: (r: Route) => void }) {
       />
       <header className="page-header">
         <div>
-          <h1>事情</h1>
+          <h1>{embedded ? '事情列表' : '事情'}</h1>
           <p className="sub">需要你行动 · 等别人 · 待补充 · 最近结束</p>
         </div>
         <div className="row-actions" style={{ marginTop: 0 }}>
@@ -246,6 +253,11 @@ export function Cases({ navigate }: { navigate: (r: Route) => void }) {
           />
         </>
       )}
-    </div>
+    </>
   );
+
+  if (embedded) {
+    return <div className="matters-embed entity-page">{body}</div>;
+  }
+  return <div className="page entity-page">{body}</div>;
 }

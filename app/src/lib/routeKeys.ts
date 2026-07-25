@@ -25,6 +25,11 @@ export function routeContentKey(route: Route): string {
     case 'settingsIm':
     case 'settingsMore':
       return 'settings';
+    case 'calendar':
+      return 'matters';
+    case 'cases':
+      // 列表↔日历 Tab 同实例，避免整页闪
+      return 'matters';
     default:
       return route.name;
   }

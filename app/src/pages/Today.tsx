@@ -124,17 +124,25 @@ export function Today({
         <button type="button" className="chip" onClick={() => navigate({ name: 'rescue' })}>
           ⚡ 救个急
         </button>
+        <button
+          type="button"
+          className="chip"
+          onClick={() => navigate({ name: 'cases', tab: 'list' })}
+        >
+          事情
+        </button>
+        <button
+          type="button"
+          className="chip"
+          onClick={() => navigate({ name: 'cases', tab: 'calendar' })}
+        >
+          日历
+        </button>
+        <button type="button" className="chip" onClick={() => navigate({ name: 'battlefield' })}>
+          战场
+        </button>
         <button type="button" className="chip" onClick={() => navigate({ name: 'settingsModels' })}>
-          模型设定
-        </button>
-        <button type="button" className="chip" onClick={() => navigate({ name: 'settingsIm' })}>
-          IM 对接
-        </button>
-        <button type="button" className="chip" onClick={() => navigate({ name: 'cases' })}>
-          全部事情
-        </button>
-        <button type="button" className="chip" onClick={() => navigate({ name: 'ideas' })}>
-          主意库
+          设置
         </button>
       </div>
 
@@ -221,7 +229,7 @@ export function Today({
                 type="button"
                 className="linkish"
                 style={{ marginLeft: 8, fontSize: 12 }}
-                onClick={() => navigate({ name: 'calendar' })}
+                onClick={() => navigate({ name: 'cases', tab: 'calendar' })}
                 data-testid="today-open-calendar"
               >
                 打开日历 →

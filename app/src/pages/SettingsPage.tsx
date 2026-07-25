@@ -13,7 +13,6 @@ import {
   listProviders,
   resolveModelForProvider,
   saveApiKey,
-  saveWorld,
   setStoredModelForProvider,
   setStoredProvider,
   testApiKey,
@@ -52,14 +51,16 @@ type ConfirmSpec = {
 export function SettingsPage({
   section = 'models',
   onProvidersChange,
-  onWorldChange,
+  onWorldChange: _onWorldChange,
   navigate,
 }: {
   section?: SettingsSection;
   onProvidersChange: (p: ProviderInfo[], active: string, model: string | null) => void;
+  /** 兼容旧调用；战场已迁到 BattlefieldPage */
   onWorldChange?: (w: WorldProfile) => void;
   navigate?: (r: Route) => void;
 }) {
+  void _onWorldChange;
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [active, setActive] = useState(getStoredProvider());
   const [keys, setKeys] = useState<Record<string, string>>({});
@@ -250,21 +251,6 @@ export function SettingsPage({
     setStatus(`已填入厂商推荐：${d}（可再改）`);
   };
 
-  const resetWorld = async () => {
-    const w = await saveWorld({
-      who: '',
-      where: '',
-      with: [],
-      skipped: false,
-      completed: false,
-      updatedAt: new Date().toISOString(),
-      tone: world?.tone || '',
-    });
-    setWorld(w);
-    onWorldChange?.(w);
-    setStatus('战场三问已重置，将重新走欢迎');
-  };
-
   const clearAudits = async () => {
     try {
       await clearEgressAudits();
@@ -289,13 +275,20 @@ export function SettingsPage({
   };
 
   const title =
-    section === 'im' ? 'IM 对接' : section === 'more' ? '更多设置' : '模型设定';
+    section === 'im' ? 'IM 对接' : section === 'more' ? '更多' : '模型';
   const sub =
     section === 'im'
       ? '飞书 / Slack / Telegram / 转发 · 授权后只读写材料'
       : section === 'more'
-        ? '战场三问 · 日历连接 · 隐私 · 出域记录'
-        : '自备密钥 · 手输模型 · 本地钥匙串'
+        ? '日历连接 · 隐私 · 备份 · 出域记录'
+        : '自备密钥 · 手输模型 · 本地钥匙串';
+
+  const goSection = (s: SettingsSection) => {
+    if (!navigate) return;
+    if (s === 'models') navigate({ name: 'settingsModels' });
+    else if (s === 'im') navigate({ name: 'settingsIm' });
+    else navigate({ name: 'settingsMore' });
+  };
 
   return (
     <div className="page settings" data-settings-section={section}>
@@ -310,10 +303,41 @@ export function SettingsPage({
       />
       <header className="page-header">
         <div>
-          <h1>{title}</h1>
+          <h1>设置 · {title}</h1>
           <p className="sub">{sub}</p>
         </div>
       </header>
+      {navigate && (
+        <div className="settings-section-tabs" role="tablist" aria-label="设置分区">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={section === 'models'}
+            className={section === 'models' ? 'settings-tab on' : 'settings-tab'}
+            onClick={() => goSection('models')}
+          >
+            模型
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={section === 'im'}
+            className={section === 'im' ? 'settings-tab on' : 'settings-tab'}
+            onClick={() => goSection('im')}
+          >
+            IM
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={section === 'more'}
+            className={section === 'more' ? 'settings-tab on' : 'settings-tab'}
+            onClick={() => goSection('more')}
+          >
+            更多
+          </button>
+        </div>
+      )}
 
       {section === 'models' && (
         <>
@@ -481,14 +505,11 @@ export function SettingsPage({
 
           {navigate && (
             <div className="settings-cross-links" data-testid="models-cross-links">
-              <button type="button" className="chip" onClick={() => navigate({ name: 'settingsIm' })}>
-                IM 对接 →
-              </button>
-              <button type="button" className="chip" onClick={() => navigate({ name: 'settingsMore' })}>
-                更多设置 →
-              </button>
               <button type="button" className="chip" onClick={() => navigate({ name: 'today' })}>
                 ← 回今天
+              </button>
+              <button type="button" className="chip" onClick={() => navigate({ name: 'battlefield' })}>
+                战场 →
               </button>
             </div>
           )}
@@ -515,34 +536,26 @@ export function SettingsPage({
 
       {section === 'more' && (
         <>
-          <MageBubble mood="idle">战场三问、日历连接、隐私与出域——不常改的放这里。</MageBubble>
+          <MageBubble mood="idle">日历连接、隐私与备份——不常改的放这里。战场三问在左侧「战场」。</MageBubble>
 
           <CalendarConnectPanel onStatus={(msg) => setStatus(msg)} />
 
-          <section className="panel" data-testid="settings-more-panel">
-            <h2>生存环境三问</h2>
-            {world && (
-              <p className="muted" style={{ fontWeight: 600 }}>
-                {world.completed
-                  ? `已设置：${world.who || '—'} · ${world.where || '—'} · ${(world.with || []).join('、') || '—'}`
-                  : world.skipped
-                    ? '已跳过'
-                    : '尚未完成'}
+          {navigate && (
+            <section className="panel" data-testid="settings-more-battlefield-link">
+              <h2>战场</h2>
+              <p className="muted small" style={{ fontWeight: 600, lineHeight: 1.5 }}>
+                生存环境三问已挪到主导航「战场」。
+                {world?.completed
+                  ? `当前：${world.who || '—'} · ${world.where || '—'}`
+                  : world?.skipped
+                    ? '尚未填写（曾跳过引导）'
+                    : '尚未填写'}
               </p>
-            )}
-            <Btn
-              onClick={() =>
-                setConfirm({
-                  title: '重设生存环境三问？',
-                  body: '将清空当前战场设置，下次进入重新走欢迎引导。',
-                  confirmLabel: '确认重设',
-                  onConfirm: resetWorld,
-                })
-              }
-            >
-              重设三问
-            </Btn>
-          </section>
+              <Btn size="sm" onClick={() => navigate({ name: 'battlefield' })}>
+                打开战场 →
+              </Btn>
+            </section>
+          )}
 
           <section className="panel">
             <h2>隐私与出域</h2>

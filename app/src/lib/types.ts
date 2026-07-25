@@ -288,9 +288,11 @@ export interface ProviderInfo {
 export type Route =
   | { name: 'onboarding' }
   | { name: 'today' }
+  /** @deprecated 请用 cases + tab=calendar；App 仍兼容 */
   | { name: 'calendar' }
   | { name: 'rescue'; prefill?: string; ideaId?: string }
-  | { name: 'cases' }
+  /** 事情 = 列表 + 日历 */
+  | { name: 'cases'; tab?: 'list' | 'calendar' }
   | { name: 'case'; id: string; from?: string }
   | { name: 'people' }
   | { name: 'peopleDetail'; id: string; fromCaseId?: string; fromTitle?: string }
@@ -299,6 +301,8 @@ export type Route =
   | { name: 'ideas' }
   | { name: 'ideasDetail'; id: string }
   | { name: 'idealMage' }
+  /** 战场：生存环境三问 */
+  | { name: 'battlefield' }
   /** @deprecated 使用 settingsModels；兼容旧跳转 */
   | { name: 'settings' }
   | { name: 'settingsModels' }

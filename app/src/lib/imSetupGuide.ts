@@ -124,8 +124,8 @@ export const IM_ADAPTER_GUIDES: Record<ImAdapterId, ImAdapterGuide> = {
       {
         id: 'fs-8',
         n: 8,
-        title: '显式「授权启用 IM」，再探测连通或入库',
-        body: '默认关闭。启用后可用「探测连通」验证 tenant_access_token；也可粘贴事件 JSON 写入事情材料。',
+        title: '打开「授权启用 IM」，再测试连接或入库',
+        body: '默认关闭。启用后可点「测试连接」确认凭证可用；也可粘贴事件内容写入事情材料。',
         tone: 'warn',
       },
       {
@@ -242,10 +242,10 @@ export const IM_ADAPTER_GUIDES: Record<ImAdapterId, ImAdapterGuide> = {
       {
         id: 'sl-7',
         n: 7,
-        title: '下方保存凭证 → 授权启用 IM → 探测或入库',
-        body: '「探测连通」会调用 auth.test。也可粘贴 event_callback 事件 JSON 直接写入事情材料。',
+        title: '下方保存凭证 → 授权启用 IM → 测试连接或入库',
+        body: '点「测试连接」可确认 Bot 可用。也可粘贴事件内容直接写入事情材料。',
         externalUrl: IM_EXTERNAL_URLS.slackAuthTest,
-        externalLabel: 'auth.test 文档',
+        externalLabel: '连通性说明',
         tone: 'warn',
       },
     ],

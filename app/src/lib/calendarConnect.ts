@@ -21,14 +21,14 @@ const GUIDES: Record<string, ClientConnectGuide> = {
     authLabel: '打开 Google OAuth Playground',
     scopes: 'https://www.googleapis.com/auth/calendar',
     steps: [
-      '打开 OAuth Playground（或你的 Google Cloud OAuth 客户端）',
-      '勾选 Calendar API 范围并 Authorize',
-      '登录 Google 并同意权限',
-      'Exchange 后复制 Access token',
-      '回到本应用粘贴保存，再点探测',
+      '打开 OAuth Playground（或你自己的 Google Cloud 授权页）',
+      '勾选日历权限并授权',
+      '登录 Google 并同意',
+      '换取访问令牌并复制',
+      '回到本应用粘贴保存，再点「测试连接」',
     ],
     requiresCalendarId: false,
-    tokenHint: '粘贴 Google OAuth access token（Bearer）',
+    tokenHint: '粘贴 Google 访问令牌',
   },
   outlook: {
     sourceId: 'outlook',
@@ -38,12 +38,12 @@ const GUIDES: Record<string, ClientConnectGuide> = {
     scopes: 'Calendars.ReadWrite offline_access',
     steps: [
       '打开 Graph Explorer 并登录 Microsoft 账号',
-      'Permissions 中同意 Calendars.ReadWrite',
-      '复制 Access token',
-      '回到本应用粘贴保存，再点探测',
+      '在权限里同意日历读写',
+      '复制访问令牌',
+      '回到本应用粘贴保存，再点「测试连接」',
     ],
     requiresCalendarId: false,
-    tokenHint: '粘贴 Microsoft Graph access token',
+    tokenHint: '粘贴 Microsoft 访问令牌',
   },
   feishu: {
     sourceId: 'feishu',
@@ -53,12 +53,12 @@ const GUIDES: Record<string, ClientConnectGuide> = {
     scopes: 'calendar:calendar / calendar:calendar.event',
     steps: [
       '创建企业自建应用并开通日历权限',
-      '获取 access token',
-      '查询真实 calendar_id（勿填 primary）',
-      '本应用粘贴 token + calendar_id 后探测',
+      '获取访问令牌',
+      '在开放平台查真实日历 ID（不要填 primary）',
+      '回到本应用粘贴令牌和日历 ID，保存后点「测试连接」',
     ],
     requiresCalendarId: true,
-    tokenHint: '粘贴飞书 access token',
+    tokenHint: '粘贴飞书访问令牌',
   },
 };
 
@@ -91,7 +91,7 @@ export function normalizeGuide(g: {
     scopes: g.scopes || fallback?.scopes || '',
     steps: g.steps?.length ? g.steps : fallback?.steps || [],
     requiresCalendarId: g.requiresCalendarId ?? g.requires_calendar_id ?? fallback?.requiresCalendarId ?? false,
-    tokenHint: g.tokenHint || g.token_hint || fallback?.tokenHint || '粘贴 token',
+    tokenHint: g.tokenHint || g.token_hint || fallback?.tokenHint || '粘贴访问令牌',
   };
 }
 

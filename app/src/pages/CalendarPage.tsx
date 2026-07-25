@@ -252,7 +252,7 @@ export function CalendarPage({
       <ConfirmDialog
         open={!!pendingDelete}
         title={pendingDelete ? `删除「${pendingDelete.title}」？` : ''}
-        body="可写源上的删除不可恢复。"
+        body="删除后无法恢复。"
         busy={busy}
         confirmLabel="删除"
         onCancel={() => setPendingDelete(null)}
@@ -262,7 +262,7 @@ export function CalendarPage({
       <header className="page-header">
         <div>
           <h1>日历</h1>
-          <p className="sub">本机 · 演示可写 · Google / Outlook / 飞书（有凭证时）</p>
+          <p className="sub">本机日历 · 试用日历 · Google / Outlook / 飞书</p>
         </div>
         <div className="row-actions" style={{ marginTop: 0 }}>
           <Btn size="sm" variant="ghost" onClick={() => navigate({ name: 'today' })}>
@@ -284,7 +284,7 @@ export function CalendarPage({
       </header>
 
       <MageBubble mood="guide">
-        先看一周会议，点一条会前准备进 Case。无云凭证时用「本地可写（演示）」做增删改查；本机 Calendar 默认只读。
+        先看一周会议，点一条可做会前准备。没连云日历时，可用「试用日历」增删改；本机日历需系统授权。
       </MageBubble>
 
       {note && (
@@ -350,7 +350,7 @@ export function CalendarPage({
             ))}
           </ul>
           <Btn size="sm" onClick={() => navigate({ name: 'settingsMore' })}>
-            去设置粘贴 token
+            去设置连接云日历
           </Btn>
         </div>
       )}
@@ -360,13 +360,13 @@ export function CalendarPage({
           <h2>日程</h2>
           {events.length === 0 && !busy && (
             <div className="empty" data-testid="calendar-empty">
-              <p style={{ fontWeight: 800 }}>这段时间没有事件</p>
+              <p style={{ fontWeight: 800 }}>这段时间没有安排</p>
               <p className="muted small" style={{ fontWeight: 600 }}>
-                不是假待办。可切换范围、连接云源，或在可写源新建。
+                可以换个范围、连上云日历，或新建一条。
               </p>
               {writableSources.length > 0 && (
                 <Btn size="sm" variant="primary" onClick={openCreate}>
-                  新建演示事件
+                  新建事件
                 </Btn>
               )}
             </div>

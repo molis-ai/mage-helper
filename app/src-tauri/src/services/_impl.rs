@@ -900,9 +900,9 @@ pub fn apply_entity_enrichment(
                 }
                 if !item.notes.is_empty() {
                     p.notes = format!("{}\n{}", p.notes, item.notes).trim().to_string();
-                    p.append_update(&format!("LLM/enrich：{}", item.notes), &now);
+                    p.append_update(&format!("画像更新：{}", item.notes), &now);
                 } else {
-                    p.append_update("LLM/enrich：更新画像", &now);
+                    p.append_update("画像已更新", &now);
                 }
                 if item.link {
                     p.link_case(case_id, &now);
@@ -918,7 +918,7 @@ pub fn apply_entity_enrichment(
                 );
                 p.how_to_work = item.how_to_work.clone();
                 p.cares_about = item.cares_about.clone();
-                p.append_update("LLM/enrich：新建人物", &now);
+                p.append_update("新建人物", &now);
                 if item.link {
                     p.link_case(case_id, &now);
                 }
@@ -1131,7 +1131,7 @@ pub async fn analyze_case(
                 (
                     offline,
                     format!(
-                        "{skill_note} · 离线拆局（云端未用上）：{}",
+                        "{skill_note} · 本地拆局（模型没连上）：{}",
                         shorten_err(&e)
                     ),
                 )
@@ -1232,7 +1232,7 @@ pub async fn generate_advice(
                 (
                     a,
                     format!(
-                        "{skill_note} · 离线方案（云端未用上）：{}",
+                        "{skill_note} · 本地方案（模型没连上）：{}",
                         shorten_err(&e)
                     ),
                 )
@@ -1413,7 +1413,7 @@ pub async fn revise_case_with_reply(
                 a.speech
             );
             case.pipeline_note = format!(
-                "{} · 已根据新回复更新（目标未变·离线）",
+                "{} · 已根据新回复更新（目标未变·本地）",
                 skills::route_summary(&selected)
             );
             a
@@ -3537,7 +3537,8 @@ mod tests {
                 "pipeline_note should be set on offline path"
             );
             assert!(
-                analyzed.pipeline_note.contains("离线")
+                analyzed.pipeline_note.contains("本地")
+                    || analyzed.pipeline_note.contains("离线")
                     || analyzed.pipeline_note.contains("FORCE")
                     || analyzed.pipeline_note.contains("技能"),
                 "note={}",
@@ -3653,7 +3654,9 @@ mod tests {
                 .unwrap();
 
             assert!(
-                advised.pipeline_note.contains("技能") || advised.pipeline_note.contains("离线"),
+                advised.pipeline_note.contains("技能")
+                    || advised.pipeline_note.contains("本地")
+                    || advised.pipeline_note.contains("离线"),
                 "note={}",
                 advised.pipeline_note
             );

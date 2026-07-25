@@ -814,13 +814,12 @@ pub fn desktop_shell_status(app: tauri::AppHandle) -> DesktopShellStatus {
         Err(e) => (
             false,
             None,
-            format!("开机自启不可用或未授权：{e}（功能已 shipped，可稍后在本机重试）"),
+            format!("开机自启暂不可用：{e}。可稍后在本机重试"),
         ),
     };
     DesktopShellStatus {
         tray_shipped: true,
-        tray_note: "菜单栏托盘：显示窗口 / 退出（启动时注册；无图标则控制台降级说明）"
-            .into(),
+        tray_note: "菜单栏托盘：显示窗口 / 退出".into(),
         autostart_supported,
         autostart_enabled,
         autostart_note,

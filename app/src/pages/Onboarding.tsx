@@ -82,8 +82,7 @@ export function Onboarding({ onDone }: { onDone: (w: WorldProfile) => void }) {
             <h1>马哥的馊主意</h1>
             <p className="lede">少绕弯，少背锅，把事办明白。</p>
             <MageBubble mood="wink">
-              把聊天或眼前破事丢进来。我先拆局，再给你一句能直接发出去的话。本地优先，Key
-              你自己带着。
+              把聊天或眼前破事丢进来。我先拆局，再给你一句能直接发出去的话。数据本地优先，密钥你自己带着。
             </MageBubble>
             <div className="row-actions" style={{ justifyContent: 'center' }}>
               <Btn variant="primary" size="lg" onClick={() => setStep(1)}>

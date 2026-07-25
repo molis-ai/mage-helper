@@ -23,7 +23,7 @@ pub fn has_credentials() -> bool {
 pub fn save_token(token: &str) -> Result<(), String> {
     let t = token.trim();
     if t.is_empty() {
-        return Err("Google token 不能为空".into());
+        return Err("Google 访问令牌不能为空".into());
     }
     secrets::save_key(SECRET, t)
 }
@@ -45,7 +45,7 @@ pub fn capabilities() -> SourceCapabilities {
 fn token() -> Result<String, String> {
     secrets::get_key(SECRET)?
         .filter(|t| !t.trim().is_empty())
-        .ok_or_else(|| "未配置 Google 日历凭证（设置中粘贴 OAuth access token）".into())
+        .ok_or_else(|| "尚未连接 Google 日历（请到设置里粘贴访问令牌）".into())
 }
 
 pub async fn list_range(

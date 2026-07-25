@@ -123,7 +123,7 @@ pub async fn tick_resident_async(http: &reqwest::Client) -> Result<DaemonTickRes
                 let (msgs, max_id) = super::parse_telegram_get_updates(&raw)?;
                 if msgs.is_empty() {
                     let mut st = s.clone();
-                    st.last_ingest_note = "已拉取·无新消息（fixture）".into();
+                    st.last_ingest_note = "已拉取·暂无新消息".into();
                     if max_id > st.last_update_id {
                         st.last_update_id = max_id;
                     }
@@ -148,7 +148,7 @@ pub async fn tick_resident_async(http: &reqwest::Client) -> Result<DaemonTickRes
         "feishu" => Ok(DaemonTickResult {
             processed: 0,
             note: if super::has_feishu_creds() {
-                "飞书：已配凭证 · 请用事件入库/粘贴 fixture，或等长连接；本 tick 无新消息拉取".into()
+                "飞书：凭证已配。可粘贴事件入库，或等待长连接；本轮暂无新消息".into()
             } else {
                 "飞书：未配置 App ID/Secret，无法收消息".into()
             },
@@ -157,7 +157,7 @@ pub async fn tick_resident_async(http: &reqwest::Client) -> Result<DaemonTickRes
         "slack" => Ok(DaemonTickResult {
             processed: 0,
             note: if super::has_slack_creds() {
-                "Slack：已配 Bot · 请用 Events 入库/粘贴 fixture；本 tick 无新消息拉取".into()
+                "Slack：Bot 已配。可粘贴事件入库；本轮暂无新消息".into()
             } else {
                 "Slack：未配置 Bot Token，无法收消息".into()
             },
@@ -165,7 +165,7 @@ pub async fn tick_resident_async(http: &reqwest::Client) -> Result<DaemonTickRes
         }),
         other => Ok(DaemonTickResult {
             processed: 0,
-            note: format!("适配器 {other}：请改用 telegram 自动拉取，或 fixture 入库"),
+            note: format!("渠道 {other}：请改用 Telegram 自动接收，或粘贴事件入库"),
             last_update_id: s.last_update_id,
         }),
     };

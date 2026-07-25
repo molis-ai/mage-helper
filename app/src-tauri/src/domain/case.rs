@@ -580,7 +580,7 @@ pub struct TodayDashboard {
     /// 与 waiting 同序的时长文案
     #[serde(default)]
     pub waiting_age_labels: Vec<String>,
-    /// 空主队列文案（不生成假待办）
+    /// 今天列表为空时的提示文案
     #[serde(default)]
     pub empty_action_copy: String,
 }

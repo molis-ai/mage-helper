@@ -204,12 +204,12 @@ export function ImConnectorPanel({
               const d = await imDaemonSet(!daemonWanted);
               setDaemonWanted(!!d.wanted);
               setDaemonNote(
-                d.runningNote || d.running_note || (d.wanted ? '常驻自动 tick 中' : '已停'),
+                d.runningNote || d.running_note || (d.wanted ? '常驻自动接收中' : '已停'),
               );
               flash(
                 d.wanted
-                  ? '常驻已开：Telegram 将自动 getUpdates 拉消息；飞书/Slack 可粘贴事件 fixture'
-                  : '守护已停止（自动拉取暂停）',
+                  ? '常驻已开：Telegram 会自动收消息；飞书/Slack 可粘贴事件内容入库'
+                  : '已停止自动接收',
               );
               await refreshIm();
             } catch (e) {
@@ -414,7 +414,7 @@ export function ImConnectorPanel({
                   }
                 }}
               >
-                探测连通
+                测试连接
               </Btn>
             </div>
           </>
@@ -555,7 +555,7 @@ export function ImConnectorPanel({
                   }
                 }}
               >
-                探测连通
+                测试连接
               </Btn>
             </div>
           </>

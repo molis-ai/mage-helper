@@ -107,7 +107,7 @@ export function Today({
               </span>
             )}
           </div>
-          <p className="sub">先办要紧的。没有假待办。</p>
+          <p className="sub">先办要紧的。没有就空着。</p>
         </div>
         <Btn variant="primary" onClick={() => navigate({ name: 'rescue' })}>
           ⚡ 救个急
@@ -171,7 +171,7 @@ export function Today({
       <div className="today-board" data-testid="today-board">
         <div className="today-board-main">
           <section className="panel panel-primary" style={{ paddingTop: 10 }}>
-            <h2>主队列 · 最多 3 条</h2>
+            <h2>今天先办 · 最多 3 条</h2>
             {cases.length === 0 ? (
               <div className="empty today-empty-enhanced" data-testid="today-queue-empty">
                 <MageAvatar mood="cheer" size={56} bounce />
@@ -179,7 +179,7 @@ export function Today({
                   {emptyCopy}
                 </p>
                 <p className="muted small" style={{ fontWeight: 600, maxWidth: 320, margin: '4px auto 8px' }}>
-                  主队列空着，不会生成假待办。上栏丢一句破事，或配 Key 后拆局更聪明。
+                  暂时没事要办。上栏丢一句破事就行；配好模型后拆局更准。
                 </p>
                 <div className="row-actions" style={{ justifyContent: 'center' }}>
                   <Btn size="sm" variant="primary" onClick={() => navigate({ name: 'rescue' })}>
@@ -260,7 +260,7 @@ export function Today({
             ) : (
               <div data-testid="today-cal-empty">
                 <p className="muted small" style={{ fontWeight: 600, margin: 0 }}>
-                  {calHint || '近几小时暂无日历（不挡主队列）'}
+                  {calHint || '近几小时没有会议'}
                 </p>
               </div>
             )}

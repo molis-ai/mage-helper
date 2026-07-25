@@ -26,7 +26,7 @@ pub const SLACK_SETUP_HINT: &str = r#"Slack 配置要点（Socket Mode 优先，
 4. Event Subscriptions → Enable → Subscribe to bot events：message.channels、message.im、app_mention 等
 5. Install to Workspace → 复制 Bot User OAuth Token（xoxb-…）
 6. 把 bot 邀请进目标频道
-本应用只读入库、不向频道主动发话。也可粘贴 Events API 事件 JSON fixture 入库。"#;
+本应用只读入库、不向频道主动发话。也可粘贴事件内容直接入库。"#;
 
 /// 解析 Slack Events API / Socket Mode 消息相关 JSON
 pub fn parse_slack_event(json: &str) -> Result<Vec<ImChatMessage>, String> {

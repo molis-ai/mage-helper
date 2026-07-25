@@ -45,7 +45,7 @@ pub fn capabilities() -> SourceCapabilities {
 fn token() -> Result<String, String> {
     secrets::get_key(SECRET)?
         .filter(|t| !t.trim().is_empty())
-        .ok_or_else(|| "未配置 Outlook 日历凭证（Graph access token）".into())
+        .ok_or_else(|| "尚未连接 Outlook 日历（请到设置里粘贴访问令牌）".into())
 }
 
 pub async fn list_range(

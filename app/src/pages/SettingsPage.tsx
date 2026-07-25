@@ -106,7 +106,7 @@ export function SettingsPage({
         trayNote: '托盘状态暂不可读（非桌面壳或权限限制）',
         autostartSupported: false,
         autostartEnabled: null,
-        autostartNote: '开机自启探测失败，已诚实降级',
+        autostartNote: '开机自启暂不可用，可稍后重试',
       });
     }
   };
@@ -124,7 +124,7 @@ export function SettingsPage({
       a.download = `mage-helper-backup-${day}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      setStatus('已导出本地备份 JSON（不含钥匙串 Key）');
+      setStatus('已导出本地备份（不含模型密钥与聊天凭证）');
     } catch (e) {
       setStatus(`导出失败：${String(e)}`);
     } finally {
@@ -187,10 +187,10 @@ export function SettingsPage({
       await testApiKey(id);
       setStatus(
         id === 'minimax-cn'
-          ? 'MiniMax 国内 · MiniMax-M3 测连通过 ✓'
+          ? 'MiniMax 国内 · 连接成功 ✓'
           : id === 'minimax'
-            ? 'MiniMax 国际测连通过 ✓（国内 Key 请改用「MiniMax 国内」）'
-            : `${id} Key 验证通过 ✓`,
+            ? 'MiniMax 国际连接成功 ✓（国内密钥请改用「MiniMax 国内」）'
+            : `${id} 密钥验证通过 ✓`,
       );
       setActive(id);
       setStoredProvider(id);
@@ -204,9 +204,9 @@ export function SettingsPage({
       setStatus(
         `${id} 验证失败：${msg}${
           id === 'minimax'
-            ? ' —— 若是国内 Key，请改选「MiniMax 国内」再测。'
+            ? ' —— 若是国内密钥，请改选「MiniMax 国内」再测。'
             : id === 'minimax-cn'
-              ? ' —— 确认 Key 来自 platform.minimaxi.com，并检查下方手输模型 id。'
+              ? ' —— 确认密钥来自 platform.minimaxi.com，并检查下方模型名。'
               : ''
         }`,
       );
@@ -294,8 +294,8 @@ export function SettingsPage({
     section === 'im'
       ? '飞书 / Slack / Telegram / 转发 · 授权后只读写材料'
       : section === 'more'
-        ? '战场三问 · 日历连接 · 隐私 · 出域审计'
-        : 'BYOK · 手输模型 · 本地钥匙串'
+        ? '战场三问 · 日历连接 · 隐私 · 出域记录'
+        : '自备密钥 · 手输模型 · 本地钥匙串'
 
   return (
     <div className="page settings" data-settings-section={section}>
@@ -318,7 +318,7 @@ export function SettingsPage({
       {section === 'models' && (
         <>
           <MageBubble mood="idle">
-            Key 在本地钥匙串。模型 id 由你手输保存（按厂商分别记住）。下方「厂商推荐」可一键填入参考值，随时可改。
+            密钥存在本机钥匙串。模型名可手输保存（按厂商分别记住）。下方「厂商推荐」可一键填入，随时能改。
           </MageBubble>
 
           <section className="panel models-hero" data-testid="settings-models-panel">
@@ -337,24 +337,24 @@ export function SettingsPage({
                 className={`im-status-badge ${providers.find((p) => p.id === active)?.has_key ? 'on' : 'off'}`}
                 data-testid="models-key-badge"
               >
-                {providers.find((p) => p.id === active)?.has_key ? '● Key 已配' : '○ 未配 Key · 离线'}
+                {providers.find((p) => p.id === active)?.has_key ? '● 密钥已配' : '○ 未配密钥'}
               </span>
             </div>
             <div className="field" style={{ marginTop: 12 }}>
               <Select
-                label="切换 provider"
+                label="切换厂商"
                 value={active}
                 onChange={(e) => setActiveProvider(e.target.value)}
               >
                 {providers.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} {p.has_key ? '✓' : '（未配 Key）'} · 推荐 {p.default_model}
+                    {p.name} {p.has_key ? '✓' : '（未配密钥）'} · 推荐 {p.default_model}
                   </option>
                 ))}
               </Select>
             </div>
             <div className="field" style={{ marginTop: 12 }} data-testid="model-id-field">
-              <label htmlFor="user-model-id">模型 id（手输）</label>
+              <label htmlFor="user-model-id">模型名</label>
               <input
                 id="user-model-id"
                 type="text"
@@ -363,7 +363,7 @@ export function SettingsPage({
                 placeholder={
                   catalogDefault(active)
                     ? `例如 ${catalogDefault(active)}`
-                    : '填写该厂商 API 文档中的 model 名'
+                    : '填写该厂商文档中的模型名'
                 }
                 value={modelDraft}
                 onChange={(e) => setModelDraft(e.target.value)}
@@ -384,7 +384,7 @@ export function SettingsPage({
                 </Btn>
               </div>
               <p className="muted small" style={{ margin: '8px 0 0', fontWeight: 600 }}>
-                调用 LLM 时使用你保存的 id；后端只做旧名归一（如 deepseek-chat → v4-pro），不会锁死可选列表。
+                拆局时用你保存的模型名。旧名称会自动映射到新款（例如 deepseek-chat → v4-pro），列表不锁死。
               </p>
             </div>
             {(() => {
@@ -403,9 +403,9 @@ export function SettingsPage({
           </section>
 
           <section className="panel">
-            <h2>API Key（BYOK）</h2>
+            <h2>模型密钥</h2>
             <p className="muted small" style={{ marginBottom: 8 }}>
-              数据本地处理。调用 LLM 时仅发送分析必需内容。保存后可「测试」验证连通。
+              材料默认留在本机。调用模型时只发送分析必需内容。保存后可点「测试连接」确认可用。
             </p>
             {providers.map((p) => (
               <div
@@ -417,7 +417,7 @@ export function SettingsPage({
                     {p.name}
                     {p.has_key ? (
                       <span className="pill" style={{ marginLeft: 8 }}>
-                        已存 Key
+                        已存密钥
                       </span>
                     ) : (
                       <span className="pill" style={{ marginLeft: 8, opacity: 0.7 }}>
@@ -438,7 +438,7 @@ export function SettingsPage({
                 </div>
                 <input
                   type="password"
-                  placeholder={p.has_key ? '已保存（输入新值覆盖）' : '粘贴 API Key'}
+                  placeholder={p.has_key ? '已保存（输入新值覆盖）' : '粘贴 API 密钥'}
                   value={keys[p.id] ?? ''}
                   onChange={(e) => setKeys({ ...keys, [p.id]: e.target.value })}
                 />
@@ -451,7 +451,7 @@ export function SettingsPage({
                     onClick={() => test(p.id)}
                     disabled={testing === p.id || !p.has_key}
                   >
-                    {testing === p.id ? '测试中…' : '测试连通'}
+                    {testing === p.id ? '测试中…' : '测试连接'}
                   </Btn>
                   {p.has_key && (
                     <Btn
@@ -459,8 +459,8 @@ export function SettingsPage({
                       variant="ghost"
                       onClick={() =>
                         setConfirm({
-                          title: `删除「${p.name}」的 API Key？`,
-                          body: '删除后该模型不可用，需重新保存 Key。',
+                          title: `删除「${p.name}」的密钥？`,
+                          body: '删除后该厂商模型不可用，需重新保存密钥。',
                           confirmLabel: '确认删除',
                           onConfirm: () => remove(p.id),
                         })
@@ -504,7 +504,7 @@ export function SettingsPage({
           {status && <div className="status">{status}</div>}
           {navigate && (
             <p className="muted small" style={{ fontWeight: 600, marginTop: 12 }}>
-              需要 API Key？→{' '}
+              需要配模型？→{' '}
               <button type="button" className="linkish" onClick={() => navigate({ name: 'settingsModels' })}>
                 模型设定
               </button>
@@ -547,15 +547,14 @@ export function SettingsPage({
           <section className="panel">
             <h2>隐私与出域</h2>
             <p className="muted" style={{ fontWeight: 600, lineHeight: 1.55 }}>
-              材料默认本地。调用 LLM 时仅发送分析必需内容。Key 存系统钥匙串。分享默认强脱敏。
+              材料默认留在本机。调用模型时只发送分析必需内容。密钥存系统钥匙串。分享默认强脱敏。
             </p>
           </section>
 
           <section className="panel" data-testid="settings-data-export">
             <h2>数据备份</h2>
             <p className="muted small" style={{ fontWeight: 600, lineHeight: 1.5 }}>
-              导出本地 world / cases / 人物项目 / 主意 / 分享等 JSON。不含 API Key 与 IM
-              token（钥匙串）。
+              导出本机战场、事情、人物、项目、主意、分享等。不含模型密钥与 IM 凭证（钥匙串）。
             </p>
             <Btn
               size="sm"
@@ -564,19 +563,19 @@ export function SettingsPage({
               onClick={doExportBackup}
               data-testid="export-backup-btn"
             >
-              {exportBusy ? '导出中…' : '导出备份 JSON'}
+              {exportBusy ? '导出中…' : '导出备份'}
             </Btn>
           </section>
 
           <section className="panel" data-testid="settings-desktop-shell">
             <h2>桌面常驻</h2>
             <p className="muted small" style={{ fontWeight: 600, lineHeight: 1.5 }} data-testid="tray-note">
-              {shell?.trayNote || shell?.tray_note || '菜单栏托盘：显示窗口 / 退出（App 启动时注册）'}
+              {shell?.trayNote || shell?.tray_note || '菜单栏托盘：显示窗口 / 退出'}
             </p>
             <p className="muted small" style={{ fontWeight: 600, lineHeight: 1.5 }} data-testid="autostart-note">
               {shell?.autostartNote ||
                 shell?.autostart_note ||
-                '开机自启：探测中或需桌面壳权限'}
+                '开机自启：若暂不可用，可稍后在本机重试'}
             </p>
             <div className="row-actions" style={{ marginTop: 8 }}>
               <Btn size="sm" variant="ghost" onClick={refreshShell}>
@@ -605,9 +604,9 @@ export function SettingsPage({
           <section className="panel" data-testid="egress-audit-panel">
             <div className="page-header" style={{ marginBottom: 8 }}>
               <div>
-                <h2 style={{ margin: 0 }}>出域审计</h2>
+                <h2 style={{ margin: 0 }}>出域记录</h2>
                 <p className="muted small" style={{ margin: '4px 0 0' }}>
-                  查看某次调用发给 LLM 的摘要（截断、无 Key）。离线拆局不产生记录。
+                  查看某次发给模型的内容摘要（已截断，不含密钥）。本地拆局不会留下记录。
                 </p>
               </div>
               <div className="row-actions" style={{ marginTop: 0 }}>
@@ -639,12 +638,12 @@ export function SettingsPage({
             {auditErr && <div className="error">{auditErr}</div>}
             {!auditOpen && audits.length === 0 && (
               <p className="muted" style={{ fontWeight: 600 }}>
-                点「刷新列表」加载。有 Key 并成功拆局/给方案后会出现条目。
+                点「刷新列表」加载。配好密钥并成功拆局/给方案后会出现条目。
               </p>
             )}
             {audits.length === 0 && auditOpen && !auditErr && (
               <p className="muted" style={{ fontWeight: 600 }}>
-                暂无出域记录（离线路径不写）。
+                暂无出域记录。本地拆局不会写入。
               </p>
             )}
             <ul className="master-list" style={{ marginTop: 8 }}>

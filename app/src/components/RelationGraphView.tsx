@@ -197,7 +197,7 @@ export function RelationGraphView({
               ))}
             </svg>
             <p className="muted small" style={{ fontWeight: 600, textAlign: 'center' }}>
-              节点已就绪，还没有关系边。在人物详情添加，或让拆局 LLM 写入。
+              人已经在了，还没连上关系。可在人物详情里加，或拆局时顺手记上。
             </p>
           </div>
         ) : layout.edges.length === 0 ? (

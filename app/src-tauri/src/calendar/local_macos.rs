@@ -55,10 +55,10 @@ pub fn classify_write_failure(stderr: &str) -> String {
         || e.contains("授权")
         || e.contains("force_no_local_write")
     {
-        return "本机日历写入被系统拒绝或未授权（TCC）。请在「系统设置 → 隐私与安全性 → 日历」允许本应用后重试；也可改用「本地可写（演示）」或已连接的云日历。".into();
+        return "本机日历写入被系统拒绝。请到「系统设置 → 隐私与安全性 → 日历」允许本应用后重试；也可改用「试用日历」或已连接的云日历。".into();
     }
     if stderr.trim().is_empty() {
-        return "本机日历写入失败（无详细错误）。请检查 Calendar.app 权限，或使用演示/云源。".into();
+        return "本机日历写入失败。请检查系统日历权限，或改用试用日历/云日历。".into();
     }
     format!("本机日历写入失败：{}", stderr.trim())
 }
@@ -617,7 +617,7 @@ mod tests {
         .unwrap_err();
         std::env::remove_var("MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE");
         assert!(
-            err.contains("TCC") || err.contains("拒绝") || err.contains("演示"),
+            err.contains("拒绝") || err.contains("隐私") || err.contains("试用"),
             "{err}"
         );
     }
@@ -719,7 +719,7 @@ process.stdout.write(out);
         let err = delete_event("any-id").unwrap_err();
         std::env::remove_var("MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE");
         assert!(
-            err.contains("TCC") || err.contains("拒绝") || err.contains("演示"),
+            err.contains("拒绝") || err.contains("隐私") || err.contains("试用"),
             "{err}"
         );
     }

@@ -16,7 +16,7 @@ pub fn test_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 pub fn source_label() -> &'static str {
-    "本地可写（演示）"
+    "试用日历"
 }
 
 pub fn capabilities() -> SourceCapabilities {

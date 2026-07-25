@@ -171,7 +171,7 @@ function App() {
         return;
       }
       try {
-        flashCapture('正在识别截图…（有 Key 走视觉模型）');
+        flashCapture('正在识别截图…');
         const b64 = await fileToBase64(file);
         await ocrImageToCase(caseId, b64, 'image', activeProvider, activeModel);
         setMaterialBump((n) => n + 1);
@@ -358,7 +358,7 @@ function App() {
         </nav>
         <div className="nav-foot">
           <div className={keyReady ? 'ok' : 'warn'}>
-            {keyReady ? '● 本地 · Key 已配' : '● 本地 · 离线拆局'}
+            {keyReady ? '● 本地 · 模型已配' : '● 本地 · 未配模型'}
           </div>
           <button
             type="button"
@@ -377,7 +377,7 @@ function App() {
           <div className="banner no-key-banner">
             <MageAvatar size={28} mood="smirk" className="sm" />
             <span>
-              还没配 API Key —— 照样能拆局（离线馊主意）。要更聪明请到
+              还没配模型密钥 —— 照样能拆局，给的是本地馊主意。想更准请到
               <button
                 type="button"
                 className="linkish"
@@ -385,7 +385,7 @@ function App() {
               >
                 模型设定
               </button>
-              贴上你的 Key。
+              贴上密钥。
             </span>
           </div>
         )}

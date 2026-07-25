@@ -483,7 +483,7 @@ export function CaseWorkbench({
       <ConfirmDialog
         open={confirmAbandonOpen}
         title="搁置这件事情？"
-        body="搁置后不再出现在今天/行动队列，但仍保留在事情列表里。"
+        body="搁置后不会出现在「今天」，但仍保留在事情列表里。"
         confirmLabel="确认搁置"
         busy={busy}
         onCancel={() => setConfirmAbandonOpen(false)}
@@ -598,12 +598,14 @@ export function CaseWorkbench({
               <div
                 className="banner"
                 style={
-                  c.pipelineNote.includes('离线')
+                  c.pipelineNote.includes('本地') || c.pipelineNote.includes('离线')
                     ? { background: 'var(--hi-soft)', borderColor: '#f0d070', color: '#6a4800' }
                     : undefined
                 }
               >
-                {c.pipelineNote.includes('离线') ? '⚠ ' : '✓ '}
+                {c.pipelineNote.includes('本地') || c.pipelineNote.includes('离线')
+                  ? '⚠ '
+                  : '✓ '}
                 {c.pipelineNote}
               </div>
             )}
@@ -930,8 +932,8 @@ export function CaseWorkbench({
               <h2>方法参考 · 主意库</h2>
               <p className="muted small" style={{ fontWeight: 600 }}>
                 {c.ideaId
-                  ? `已挂：${ideas.find((i) => i.id === c.ideaId)?.title || c.ideaId}（拆局注入方法参考，不是结论）`
-                  : '未挂主意。可从主意库挂一条方法参考，或创建时带 ideaId。'}
+                  ? `已挂：${ideas.find((i) => i.id === c.ideaId)?.title || c.ideaId}（仅作方法参考，不是最终结论）`
+                  : '还没挂主意。可从主意库挑一条作方法参考。'}
               </p>
               {!isClosed && (
                 <div className="row-actions" style={{ marginTop: 8, flexWrap: 'wrap' }} data-testid="case-idea-bind">

@@ -110,7 +110,7 @@ pub fn classify_llm_error(err: &str) -> String {
         return format!("{err}\n提示：网络超时，请检查代理/防火墙后重试。");
     }
     if e.contains("json") || e.contains("parse") || e.contains("missing") {
-        return format!("{err}\n提示：模型输出格式不稳，已尝试修复重试；仍失败将用离线方案。");
+        return format!("{err}\n提示：模型输出不太稳定，已重试；仍失败会改用本地方案。");
     }
     err.to_string()
 }

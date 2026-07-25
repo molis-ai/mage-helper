@@ -135,8 +135,7 @@ export function CalendarConnectPanel({ onStatus }: { onStatus?: (msg: string) =>
     <section className="panel" data-testid="calendar-connect-panel">
       <h2>日历连接</h2>
       <p className="muted small" style={{ fontWeight: 600, lineHeight: 1.5 }}>
-        本机日历可读可写（需系统「隐私 → 日历」授权）。云日历：先打开授权页获取 token，再粘贴保存到钥匙串。无 token
-        时用「本地可写（演示）」做 CRUD；探测不会在无凭证时假装已连接。
+        本机日历读写需系统「隐私 → 日历」授权。云日历：打开授权页拿到访问令牌，粘贴保存即可。没配令牌时不会显示为已连接；也可用「试用日历」先试增删改。
       </p>
       {err && <div className="error">{err}</div>}
       <ul className="master-list" style={{ marginTop: 8 }}>
@@ -202,7 +201,7 @@ export function CalendarConnectPanel({ onStatus }: { onStatus?: (msg: string) =>
             </div>
             <input
               type="password"
-              placeholder={g?.tokenHint || (has ? '已保存（输入新值覆盖）' : '粘贴 access token')}
+              placeholder={g?.tokenHint || (has ? '已保存（输入新值覆盖）' : '粘贴访问令牌')}
               value={tokens[s.id] ?? ''}
               onChange={(e) => setTokens({ ...tokens, [s.id]: e.target.value })}
               data-testid={`cal-token-${s.id}`}
@@ -210,7 +209,7 @@ export function CalendarConnectPanel({ onStatus }: { onStatus?: (msg: string) =>
             {s.id === 'feishu' && (
               <input
                 type="text"
-                placeholder="必填 calendar_id（feishu.cn_…@group.calendar.feishu.cn，勿填 primary）"
+                placeholder="必填日历 ID（开放平台查到的，不要填 primary）"
                 value={feishuCalId}
                 onChange={(e) => setFeishuCalId(e.target.value)}
                 data-testid="feishu-calendar-id-input"
@@ -221,7 +220,7 @@ export function CalendarConnectPanel({ onStatus }: { onStatus?: (msg: string) =>
                 保存凭证
               </Btn>
               <Btn size="sm" disabled={busy === s.id} onClick={() => probe(s.id)} data-testid={`cal-probe-${s.id}`}>
-                探测
+                测试连接
               </Btn>
               {has && (
                 <Btn size="sm" variant="ghost" disabled={busy === s.id} onClick={() => clear(s.id)}>

@@ -67,7 +67,10 @@ export function Rescue({
         c = await generateAdvice(c.id, c.goal || null, provider, model);
       }
       // surface offline note briefly if present
-      if (c.pipelineNote?.includes('离线')) {
+      if (
+        c.pipelineNote?.includes('本地') ||
+        c.pipelineNote?.includes('离线')
+      ) {
         setErr(c.pipelineNote);
       }
       if (!cancelledRef.current) navigate({ name: 'case', id: c.id });

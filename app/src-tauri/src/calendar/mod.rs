@@ -177,7 +177,7 @@ pub fn list_source_status() -> Vec<CalendarSourceStatus> {
             connected: true,
             capabilities: local_macos::capabilities(),
             last_error: String::new(),
-            note: "macOS Calendar.app 可读可写；写入需「隐私 → 日历」授权，失败时请用演示/云源"
+            note: "本机「日历」应用；写入需系统隐私授权，失败时可改用试用日历或云日历"
                 .into(),
         },
         CalendarSourceStatus {
@@ -188,7 +188,7 @@ pub fn list_source_status() -> Vec<CalendarSourceStatus> {
             connected: true,
             capabilities: fixture::capabilities(),
             last_error: String::new(),
-            note: "应用内可写演示日历，完整 CRUD，适合无云凭证时".into(),
+            note: "应用内可增删改的试用日历，没连云服务时也能用".into(),
         },
         CalendarSourceStatus {
             id: SOURCE_GOOGLE.into(),
@@ -199,9 +199,9 @@ pub fn list_source_status() -> Vec<CalendarSourceStatus> {
             capabilities: google::capabilities(),
             last_error: String::new(),
             note: if google::has_credentials() {
-                "已配置 access token".into()
+                "已保存访问令牌".into()
             } else {
-                "粘贴 Google OAuth access token（Calendar 范围）".into()
+                "粘贴 Google 访问令牌（需日历权限）".into()
             },
         },
         CalendarSourceStatus {
@@ -213,9 +213,9 @@ pub fn list_source_status() -> Vec<CalendarSourceStatus> {
             capabilities: outlook::capabilities(),
             last_error: String::new(),
             note: if outlook::has_credentials() {
-                "已配置 Graph token".into()
+                "已保存访问令牌".into()
             } else {
-                "粘贴 Microsoft Graph access token（Calendars.ReadWrite）".into()
+                "粘贴 Microsoft 访问令牌（需日历读写权限）".into()
             },
         },
         CalendarSourceStatus {
@@ -227,11 +227,11 @@ pub fn list_source_status() -> Vec<CalendarSourceStatus> {
             capabilities: feishu_cal::capabilities(),
             last_error: String::new(),
             note: if feishu_cal::has_credentials() {
-                "已配置飞书 token + calendar_id".into()
+                "已保存令牌与日历 ID".into()
             } else if feishu_cal::has_token() && !feishu_cal::has_calendar_id() {
-                "已有 token，仍缺真实 calendar_id（勿填 primary）".into()
+                "已有令牌，还缺真实日历 ID（不要填 primary）".into()
             } else {
-                "粘贴飞书 access token，并必填真实 calendar_id".into()
+                "粘贴飞书访问令牌，并填写真实日历 ID".into()
             },
         },
     ]
@@ -246,7 +246,7 @@ pub fn save_source_token(
         SOURCE_GOOGLE => google::save_token(token),
         SOURCE_OUTLOOK => outlook::save_token(token),
         SOURCE_FEISHU => feishu_cal::save_token(token, extra),
-        SOURCE_FIXTURE | SOURCE_LOCAL => Err("该源无需 token".into()),
+        SOURCE_FIXTURE | SOURCE_LOCAL => Err("该日历源无需访问令牌".into()),
         other => Err(format!("未知源: {other}")),
     }
 }
@@ -337,7 +337,7 @@ mod tests {
             .unwrap_err();
         std::env::remove_var("MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE");
         assert!(
-            err.contains("TCC") || err.contains("拒绝") || err.contains("演示"),
+            err.contains("拒绝") || err.contains("隐私") || err.contains("试用"),
             "{err}"
         );
     }

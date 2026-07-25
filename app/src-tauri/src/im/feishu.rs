@@ -227,18 +227,16 @@ pub async fn fetch_tenant_access_token(
             .and_then(|m| m.as_str())
             .unwrap_or("unknown");
         return Err(format!(
-            "飞书 tenant_access_token 失败 code={code} msg={msg}。请检查 App ID/Secret、应用是否已发布。"
+            "飞书凭证校验失败（code={code}）：{msg}。请检查 App ID/Secret，以及应用是否已发布。"
         ));
     }
     v.get("tenant_access_token")
         .and_then(|t| t.as_str())
         .map(|s| s.to_string())
-        .ok_or_else(|| "飞书响应无 tenant_access_token".to_string())
+        .ok_or_else(|| "飞书未返回有效访问令牌，请检查 App ID/Secret".to_string())
 }
 
-/// 探测凭证是否可用：成功拿 token 即认为可连开放平台。
-/// 完整长连接需官方 SDK（Go/Python/Java/Node）；Rust 侧在此做诚实连通性检查，
-/// 实时事件以 fixture 入库 / 后续接 SDK 网关为准。
+/// 测试凭证是否可用：成功拿 token 即认为可连开放平台。
 pub async fn probe_feishu_credentials(
     http: &reqwest::Client,
     app_id: &str,
@@ -247,7 +245,7 @@ pub async fn probe_feishu_credentials(
     let tok = fetch_tenant_access_token(http, app_id, app_secret).await?;
     let preview: String = tok.chars().take(8).collect();
     Ok(format!(
-        "tenant_access_token 获取成功（{preview}…）。长连接请在开放平台选「使用长连接接收事件」；本机可粘贴事件 JSON 入库，或后续接官方 WS SDK。"
+        "飞书连接成功（令牌 {preview}…）。可在开放平台开启「长连接接收事件」；也可在本应用粘贴事件内容入库。"
     ))
 }
 

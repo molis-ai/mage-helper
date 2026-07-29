@@ -2274,14 +2274,28 @@ select:not(.select-native-sr) {
   padding: 0;
 }
 .today-action-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 4px;
   border-bottom: 1.5px dashed var(--line);
 }
 .today-action-item:last-child {
   border-bottom: none;
+}
+.today-action-hit {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 4px;
+  margin: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  border-radius: 10px;
+}
+.today-action-hit:hover {
+  background: color-mix(in srgb, var(--ink, #1a1a1a) 4%, transparent);
 }
 .today-action-main {
   flex: 1;
@@ -2332,6 +2346,8 @@ select:not(.select-native-sr) {
 }
 .today-action-cta {
   flex-shrink: 0;
+  pointer-events: none; /* 整行可点，避免嵌套 button */
+  white-space: nowrap;
 }
 .today-empty-enhanced {
   padding: 20px 12px 24px;

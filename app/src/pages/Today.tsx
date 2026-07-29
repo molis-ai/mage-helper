@@ -218,33 +218,36 @@ export function Today({
                     data-action-kind={a.actionKind}
                     data-rank={idx + 1}
                   >
-                    <div className="today-action-main">
-                      <div className="today-action-meta">
-                        <span className="today-action-rank" aria-hidden>
-                          {idx + 1}
-                        </span>
-                        <StatusLabel status={a.status} />
-                        {a.source === 'meeting' && (
-                          <span className="today-action-source">会</span>
-                        )}
+                    <button
+                      type="button"
+                      className="today-action-hit"
+                      data-testid="today-action-open"
+                      onClick={() => navigate({ name: 'case', id: a.caseId })}
+                    >
+                      <div className="today-action-main">
+                        <div className="today-action-meta">
+                          <span className="today-action-rank" aria-hidden>
+                            {idx + 1}
+                          </span>
+                          <StatusLabel status={a.status} />
+                          {a.source === 'meeting' && (
+                            <span className="today-action-source">会</span>
+                          )}
+                        </div>
+                        <strong className="today-action-title">{a.title || '未命名'}</strong>
+                        {a.goal ? (
+                          <span className="muted today-action-goal">{a.goal}</span>
+                        ) : a.hint ? (
+                          <span className="muted today-action-goal">{a.hint}</span>
+                        ) : null}
                       </div>
-                      <strong className="today-action-title">{a.title || '未命名'}</strong>
-                      {a.goal ? (
-                        <span className="muted today-action-goal">{a.goal}</span>
-                      ) : a.hint ? (
-                        <span className="muted today-action-goal">{a.hint}</span>
-                      ) : null}
-                    </div>
-                    <div className="today-action-cta">
-                      <Btn
-                        size="sm"
-                        variant="primary"
+                      <span
+                        className="today-action-cta btn primary sm"
                         data-testid="today-action-cta"
-                        onClick={() => navigate({ name: 'case', id: a.caseId })}
                       >
                         {a.actionLabel || '打开事情'}
-                      </Btn>
-                    </div>
+                      </span>
+                    </button>
                   </li>
                 ))}
               </ul>

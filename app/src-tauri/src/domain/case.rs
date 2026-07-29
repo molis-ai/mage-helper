@@ -1185,6 +1185,25 @@ mod tests {
     }
 
     #[test]
+    fn today_priority_action_json_is_camel_case_for_frontend() {
+        let mut c = new_draft("fe1", "催进度", "t1");
+        c.status = CaseStatus::NeedInput;
+        c.title = "材料不够".into();
+        let a = primary_action_for_case(&c);
+        let v = serde_json::to_value(&a).expect("serialize");
+        assert_eq!(v["caseId"], "fe1");
+        assert_eq!(v["actionLabel"], "补关键信息");
+        assert_eq!(v["actionKind"], "need_input");
+        assert!(v.get("case_id").is_none(), "must not emit snake_case keys");
+        // dashboard 整包字段
+        let dash = build_today_dashboard(&[c], &[], &[], 3);
+        let dv = serde_json::to_value(&dash).unwrap();
+        assert!(dv.get("priorityActions").is_some());
+        assert!(dv.get("actionQueue").is_some());
+        assert!(dv.get("emptyActionCopy").is_some());
+    }
+
+    #[test]
     fn waiting_age_and_stale_and_empty_copy() {
         // 相对 Utc::now() 构造时间戳：dashboard 内部用 wall clock 算 stale
         let now = chrono::Utc::now();

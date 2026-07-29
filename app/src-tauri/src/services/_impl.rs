@@ -3415,16 +3415,30 @@ mod tests {
             c.advice = parse::offline_advice(&c.goal, &c.input);
             let c = upsert_case(c).unwrap();
 
-            // need_action visible in today + groups
+            // need_action visible in today + groups + priority_actions CTA
             let dash0 = get_today_dashboard().unwrap();
             assert!(
                 dash0.action_queue.iter().any(|x| x.id == c.id),
                 "need_action should appear in today action_queue"
             );
+            let pa0 = dash0
+                .priority_actions
+                .iter()
+                .find(|a| a.case_id == c.id)
+                .expect("need_action must be in priority_actions");
+            assert_eq!(pa0.action_kind, "need_action");
+            assert_eq!(pa0.action_label, "出可抄方案");
+            assert!(dash0.priority_actions.len() <= 3);
+            // FE 契约：IPC JSON 为 camelCase
+            let pa_json = serde_json::to_value(pa0).unwrap();
+            assert!(
+                pa_json.get("caseId").is_some() && pa_json.get("actionLabel").is_some(),
+                "priority action JSON must be camelCase for FE: {pa_json}"
+            );
             let g0 = list_case_groups().unwrap();
             assert!(g0.need_action.iter().any(|x| x.id == c.id));
 
-            // mark_sent → waiting queue
+            // mark_sent → waiting queue；主清单不得再含该 case
             let c = mark_case_sent(&c.id).unwrap();
             assert_eq!(c.status, CaseStatus::Waiting);
             let dash_w = get_today_dashboard().unwrap();
@@ -3433,6 +3447,10 @@ mod tests {
                 "waiting case in today.waiting"
             );
             assert!(!dash_w.action_queue.iter().any(|x| x.id == c.id));
+            assert!(
+                !dash_w.priority_actions.iter().any(|a| a.case_id == c.id),
+                "waiting must leave priority_actions"
+            );
             let g_w = list_case_groups().unwrap();
             assert!(g_w.waiting.iter().any(|x| x.id == c.id));
 
@@ -3534,6 +3552,14 @@ mod tests {
                 dash_m.meeting_cases.iter().any(|x| x.id == meet.id),
                 "meeting Case must appear in today.meeting_cases"
             );
+            // 会前 need_action+calendar → 主清单带「会前准备」动作
+            let meet_act = dash_m
+                .priority_actions
+                .iter()
+                .find(|a| a.case_id == meet.id)
+                .expect("meeting case should surface in priority_actions");
+            assert_eq!(meet_act.action_kind, "meeting");
+            assert_eq!(meet_act.action_label, "会前准备");
             assert!(dash_m.idea_of_day.is_some());
 
             // pipeline offline note

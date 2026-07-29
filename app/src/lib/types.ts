@@ -210,6 +210,18 @@ export interface CaseGroups {
   other: Case[];
 }
 
+/** 今天主清单条目（后端 build_today_priority_actions） */
+export interface TodayPriorityAction {
+  caseId: string;
+  title: string;
+  status: string;
+  goal?: string;
+  actionLabel: string;
+  actionKind: string;
+  source?: string;
+  hint?: string;
+}
+
 export interface TodayDashboard {
   actionQueue: Case[];
   waiting: Case[];
@@ -223,6 +235,8 @@ export interface TodayDashboard {
   waitingStaleIds?: string[];
   /** 空主队列文案 */
   emptyActionCopy?: string;
+  /** 主区「今天该你动」≤3，带状态主动作 */
+  priorityActions?: TodayPriorityAction[];
 }
 
 export interface CalendarEvent {

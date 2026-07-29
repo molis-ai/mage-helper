@@ -14,6 +14,7 @@ import {
   isWaitingStale,
   waitingAgeHours,
 } from '../lib/waitingAge';
+import { resolveTodayPrimaryActions, TODAY_PRIMARY_MAX } from '../lib/todayActions';
 
 export function Today({
   provider,
@@ -81,7 +82,7 @@ export function Today({
     }
   };
 
-  const cases = dash?.actionQueue || [];
+  const primaryActions = resolveTodayPrimaryActions(dash);
   const waiting = dash?.waiting || [];
   const pending = dash?.pendingPersonCases || [];
   const pendingCount = dash?.pendingPersonCount ?? pending.length;
@@ -107,16 +108,16 @@ export function Today({
               </span>
             )}
           </div>
-          <p className="sub">先办要紧的。没有就空着。</p>
+          <p className="sub">先办要紧的，最多 {TODAY_PRIMARY_MAX} 条。没有就空着。</p>
         </div>
         <Btn variant="primary" onClick={() => navigate({ name: 'rescue' })}>
           救个急
         </Btn>
       </header>
 
-      <MageBubble mood={cases.length ? 'smirk' : 'wink'}>
-        {cases.length
-          ? `有 ${cases.length} 件需要你动一下。点进去就是工作台。`
+      <MageBubble mood={primaryActions.length ? 'smirk' : 'wink'}>
+        {primaryActions.length
+          ? `今天该你动 ${primaryActions.length} 件。点右侧按钮就是下一步，不是瞎逛列表。`
           : `${emptyCopy}。舒服吗？不爽就丢件破事给我。`}
       </MageBubble>
 
@@ -175,12 +176,16 @@ export function Today({
       {err && <div className="error">{err}</div>}
       {!dash && !err && <p className="muted">加载本地待办…</p>}
 
-      {/* 主区双栏：左队列 · 右会/主意/风险 */}
+      {/* 主区双栏：左主清单（≤3 + 主动作）· 右会/主意/风险 */}
       <div className="today-board" data-testid="today-board">
         <div className="today-board-main">
-          <section className="panel panel-primary" style={{ paddingTop: 10 }}>
-            <h2>今天先办 · 最多 3 条</h2>
-            {cases.length === 0 ? (
+          <section
+            className="panel panel-primary"
+            style={{ paddingTop: 10 }}
+            data-testid="today-primary-actions"
+          >
+            <h2>今天该你动 · 最多 {TODAY_PRIMARY_MAX} 条</h2>
+            {primaryActions.length === 0 ? (
               <div className="empty today-empty-enhanced" data-testid="today-queue-empty">
                 <MageAvatar mood="cheer" size={56} bounce />
                 <p style={{ fontWeight: 800, marginTop: 6 }} data-testid="today-empty-copy">
@@ -190,7 +195,12 @@ export function Today({
                   暂时没事要办。上栏丢一句破事就行；配好模型后拆局更准。
                 </p>
                 <div className="row-actions" style={{ justifyContent: 'center' }}>
-                  <Btn size="sm" variant="primary" onClick={() => navigate({ name: 'rescue' })}>
+                  <Btn
+                    size="sm"
+                    variant="primary"
+                    data-testid="today-empty-rescue"
+                    onClick={() => navigate({ name: 'rescue' })}
+                  >
                     救个急
                   </Btn>
                   <Btn size="sm" variant="ghost" onClick={() => navigate({ name: 'cases' })}>
@@ -199,18 +209,42 @@ export function Today({
                 </div>
               </div>
             ) : (
-              <ul className="case-queue">
-                {cases.map((c) => (
-                  <li key={c.id}>
-                    <button
-                      type="button"
-                      className="case-queue-item"
-                      onClick={() => navigate({ name: 'case', id: c.id })}
-                    >
-                      <StatusLabel status={c.status} />
-                      <strong>{c.title || '未命名'}</strong>
-                      {c.goal && <span className="muted">{c.goal}</span>}
-                    </button>
+              <ul className="today-action-list" data-testid="today-action-list">
+                {primaryActions.map((a, idx) => (
+                  <li
+                    key={a.caseId}
+                    className="today-action-item"
+                    data-testid="today-action-item"
+                    data-action-kind={a.actionKind}
+                    data-rank={idx + 1}
+                  >
+                    <div className="today-action-main">
+                      <div className="today-action-meta">
+                        <span className="today-action-rank" aria-hidden>
+                          {idx + 1}
+                        </span>
+                        <StatusLabel status={a.status} />
+                        {a.source === 'meeting' && (
+                          <span className="today-action-source">会</span>
+                        )}
+                      </div>
+                      <strong className="today-action-title">{a.title || '未命名'}</strong>
+                      {a.goal ? (
+                        <span className="muted today-action-goal">{a.goal}</span>
+                      ) : a.hint ? (
+                        <span className="muted today-action-goal">{a.hint}</span>
+                      ) : null}
+                    </div>
+                    <div className="today-action-cta">
+                      <Btn
+                        size="sm"
+                        variant="primary"
+                        data-testid="today-action-cta"
+                        onClick={() => navigate({ name: 'case', id: a.caseId })}
+                      >
+                        {a.actionLabel || '打开事情'}
+                      </Btn>
+                    </div>
                   </li>
                 ))}
               </ul>

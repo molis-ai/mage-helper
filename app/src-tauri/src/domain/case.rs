@@ -629,6 +629,27 @@ pub fn group_cases(cases: &[Case], resolved_limit: usize) -> CaseGroups {
     g
 }
 
+/// 今天页主清单条目：标题 + 状态感知主动作（≤3 条合成结果的一项）
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TodayPriorityAction {
+    pub case_id: String,
+    pub title: String,
+    /// CaseStatus::as_str
+    pub status: String,
+    #[serde(default)]
+    pub goal: String,
+    /// 主动作按钮文案（补关键信息 / 确认意图 / 出可抄方案 / 会前准备…）
+    pub action_label: String,
+    /// need_input | need_intent | need_action | analyzing | draft | meeting | followup | open
+    pub action_kind: String,
+    /// case | meeting
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub hint: String,
+}
+
 /// Dashboard bundle for 今天 page.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -655,6 +676,9 @@ pub struct TodayDashboard {
     /// 今天列表为空时的提示文案
     #[serde(default)]
     pub empty_action_copy: String,
+    /// 主区「今天该你动」≤3：已排序并带状态主动作
+    #[serde(default)]
+    pub priority_actions: Vec<TodayPriorityAction>,
 }
 
 pub fn new_draft(id: &str, input: &str, now: &str) -> Case {
@@ -711,12 +735,114 @@ pub fn today_priority(status: CaseStatus) -> u8 {
     }
 }
 
+/// 状态 → 主动作文案与 kind（纯函数，供 dashboard / 单测）。
+/// 有会期且状态允许时：need_action/draft 优先「会前准备」。
+pub fn primary_action_for_status(
+    status: CaseStatus,
+    has_calendar: bool,
+) -> (&'static str, &'static str) {
+    match status {
+        CaseStatus::NeedInput => ("补关键信息", "need_input"),
+        CaseStatus::NeedIntent => ("确认意图", "need_intent"),
+        CaseStatus::NeedAction if has_calendar => ("会前准备", "meeting"),
+        CaseStatus::NeedAction => ("出可抄方案", "need_action"),
+        CaseStatus::Analyzing => ("继续拆局", "analyzing"),
+        CaseStatus::Draft if has_calendar => ("会前准备", "meeting"),
+        CaseStatus::Draft => ("继续处理", "draft"),
+        CaseStatus::Waiting => ("跟进回应", "followup"),
+        CaseStatus::Resolved | CaseStatus::Abandoned => ("查看沉淀", "done"),
+    }
+}
+
+/// 单条 case → 今天主清单条目
+pub fn primary_action_for_case(c: &Case) -> TodayPriorityAction {
+    let has_cal = c.calendar_event_id.as_ref().is_some_and(|s| !s.is_empty());
+    let (label, kind) = primary_action_for_status(c.status, has_cal);
+    let hint = match kind {
+        "need_input" => "材料或事实不够，补一句再拆",
+        "need_intent" => "先锁定你最想保住什么",
+        "need_action" => "目标已齐，可出可抄话与策略",
+        "meeting" => "会前对齐人与议题",
+        "analyzing" => "拆局未完成，点进去继续",
+        "draft" => "草稿未拆，点进去处理",
+        "followup" => "可在工作台贴对方回复",
+        _ => "",
+    };
+    TodayPriorityAction {
+        case_id: c.id.clone(),
+        title: if c.title.trim().is_empty() {
+            "未命名事情".into()
+        } else {
+            c.title.clone()
+        },
+        status: c.status.as_str().to_string(),
+        goal: c.goal.clone(),
+        action_label: label.into(),
+        action_kind: kind.into(),
+        source: if has_cal { "meeting".into() } else { "case".into() },
+        hint: hint.into(),
+    }
+}
+
+/// 主清单合成：以行动队列为主（已按紧迫度排序），不足时用开放会前 case 补位。
+/// **waiting 永不入主清单**（次级「等回应」区展示）。长度 ≤ max。
+pub fn build_today_priority_actions(
+    action_queue: &[Case],
+    meeting_cases: &[Case],
+    max: usize,
+) -> Vec<TodayPriorityAction> {
+    let max = max.max(1).min(3); // 产品约束：主清单最多 3
+    let mut out: Vec<TodayPriorityAction> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for c in action_queue {
+        if out.len() >= max {
+            break;
+        }
+        // 防御：waiting 不得进主清单
+        if c.status == CaseStatus::Waiting {
+            continue;
+        }
+        if today_priority(c.status) >= 99 {
+            continue;
+        }
+        if !seen.insert(c.id.clone()) {
+            continue;
+        }
+        out.push(primary_action_for_case(c));
+    }
+
+    for c in meeting_cases {
+        if out.len() >= max {
+            break;
+        }
+        if c.status == CaseStatus::Waiting || today_priority(c.status) >= 99 {
+            continue;
+        }
+        if !seen.insert(c.id.clone()) {
+            continue;
+        }
+        let mut a = primary_action_for_case(c);
+        a.source = "meeting".into();
+        // 会前补位：若状态已是补信息/意图，保留状态动作；否则统一会前准备
+        if a.action_kind != "need_input" && a.action_kind != "need_intent" {
+            a.action_label = "会前准备".into();
+            a.action_kind = "meeting".into();
+            a.hint = "会前对齐人与议题".into();
+        }
+        out.push(a);
+    }
+
+    out
+}
+
 pub fn build_today_dashboard(
     cases: &[Case],
     ideas: &[crate::domain::Idea],
     projects: &[crate::domain::Project],
     action_max: usize,
 ) -> TodayDashboard {
+    let action_max = action_max.max(1).min(3);
     // Main queue: only things that need the user to act (not waiting-on-other)
     let mut action_queue: Vec<Case> = cases
         .iter()
@@ -767,6 +893,9 @@ pub fn build_today_dashboard(
     meeting_cases.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     meeting_cases.truncate(3);
 
+    let priority_actions =
+        build_today_priority_actions(&action_queue, &meeting_cases, action_max);
+
     let project_risk_hints: Vec<String> = projects
         .iter()
         .filter(|p| !p.risks.is_empty() || !p.blockers.is_empty())
@@ -812,6 +941,7 @@ pub fn build_today_dashboard(
         waiting_stale_ids,
         waiting_age_labels,
         empty_action_copy: TODAY_EMPTY_ACTION_COPY.into(),
+        priority_actions,
     }
 }
 
@@ -923,27 +1053,156 @@ mod tests {
         assert_eq!(dash.action_queue[0].id, "b");
         assert_eq!(dash.waiting.len(), 1);
         assert_eq!(dash.waiting[0].id, "a");
+        // 主清单 ≤3、动作标签差异、waiting 不进主清单
+        assert_eq!(dash.priority_actions.len(), 1);
+        assert_eq!(dash.priority_actions[0].case_id, "b");
+        assert_eq!(dash.priority_actions[0].action_kind, "need_action");
+        assert!(dash.priority_actions[0].action_label.contains("方案"));
+        assert!(!dash.priority_actions.iter().any(|x| x.case_id == "a"));
+    }
+
+    #[test]
+    fn today_priority_actions_order_labels_cap_and_exclude_waiting() {
+        let mut need_act = new_draft("na", "出方案", "t5");
+        need_act.status = CaseStatus::NeedAction;
+        need_act.title = "催交付".into();
+        need_act.goal = "本周锁定".into();
+
+        let mut need_in = new_draft("ni", "缺信息", "t4");
+        need_in.status = CaseStatus::NeedInput;
+        need_in.title = "材料不够".into();
+
+        let mut need_int = new_draft("nt", "意图", "t3");
+        need_int.status = CaseStatus::NeedIntent;
+        need_int.title = "要确认目标".into();
+
+        let mut wait = new_draft("w", "等回复", "t0");
+        wait.status = CaseStatus::Waiting;
+        wait.title = "已发出".into();
+
+        let mut done = new_draft("r", "已完", "t9");
+        done.status = CaseStatus::Resolved;
+
+        // 第四个可行动项：验证截断 3
+        let mut analyzing = new_draft("an", "拆中", "t2");
+        analyzing.status = CaseStatus::Analyzing;
+        analyzing.title = "还在拆".into();
+
+        let dash = build_today_dashboard(
+            &[
+                need_in,
+                wait.clone(),
+                need_act,
+                need_int,
+                done,
+                analyzing,
+            ],
+            &[],
+            &[],
+            3,
+        );
+
+        assert!(
+            dash.priority_actions.len() <= 3,
+            "cap 3: {:?}",
+            dash.priority_actions
+        );
+        assert_eq!(
+            dash.priority_actions.len(),
+            3,
+            "three actionable open cases: {:?}",
+            dash.priority_actions
+        );
+        // need_action 优先于 need_input/intent
+        assert_eq!(dash.priority_actions[0].case_id, "na");
+        assert_eq!(dash.priority_actions[0].action_kind, "need_action");
+        assert_eq!(dash.priority_actions[0].action_label, "出可抄方案");
+
+        // 另两条为 need_input / need_intent（同优先级，按 updated_at 新→旧）
+        let kinds: Vec<&str> = dash
+            .priority_actions
+            .iter()
+            .map(|a| a.action_kind.as_str())
+            .collect();
+        assert!(kinds.contains(&"need_input") || kinds.contains(&"need_intent"));
+        // 动作文案不得千篇一律
+        let labels: Vec<&str> = dash
+            .priority_actions
+            .iter()
+            .map(|a| a.action_label.as_str())
+            .collect();
+        assert!(
+            labels.iter().any(|l| l.contains("补") || *l == "补关键信息"),
+            "need_input label: {:?}",
+            labels
+        );
+        assert!(
+            labels
+                .iter()
+                .any(|l| l.contains("意图") || l.contains("方案")),
+            "diverse labels: {:?}",
+            labels
+        );
+        // waiting / resolved 不进主清单
+        assert!(!dash.priority_actions.iter().any(|a| a.case_id == "w"));
+        assert!(!dash.priority_actions.iter().any(|a| a.case_id == "r"));
+        assert!(dash.waiting.iter().any(|c| c.id == "w"));
+
+        // 纯函数标签差异
+        assert_eq!(
+            primary_action_for_status(CaseStatus::NeedInput, false).0,
+            "补关键信息"
+        );
+        assert_eq!(
+            primary_action_for_status(CaseStatus::NeedIntent, false).0,
+            "确认意图"
+        );
+        assert_eq!(
+            primary_action_for_status(CaseStatus::NeedAction, true).0,
+            "会前准备"
+        );
+        assert_ne!(
+            primary_action_for_status(CaseStatus::NeedAction, false).1,
+            primary_action_for_status(CaseStatus::NeedInput, false).1
+        );
+
+        // waiting 不得被 build_today_priority_actions 塞进主清单
+        let only_wait = build_today_priority_actions(&[], std::slice::from_ref(&wait), 3);
+        assert!(only_wait.is_empty(), "waiting must not fill primary: {:?}", only_wait);
+    }
+
+    #[test]
+    fn today_priority_actions_meeting_fill_and_label() {
+        let mut meet = new_draft("m1", "评审会", "t8");
+        meet.status = CaseStatus::Draft;
+        meet.calendar_event_id = Some("cal-1".into());
+        meet.title = "Q3 评审".into();
+        let acts = build_today_priority_actions(&[], &[meet], 3);
+        assert_eq!(acts.len(), 1);
+        assert_eq!(acts[0].action_kind, "meeting");
+        assert_eq!(acts[0].action_label, "会前准备");
+        assert_eq!(acts[0].source, "meeting");
     }
 
     #[test]
     fn waiting_age_and_stale_and_empty_copy() {
-        let now = chrono::DateTime::parse_from_rfc3339("2026-07-25T12:00:00Z")
-            .unwrap()
-            .with_timezone(&chrono::Utc);
-        let recent = "2026-07-25T10:00:00Z"; // 2h
-        let stale = "2026-07-23T12:00:00Z"; // 48h
-        assert_eq!(waiting_age_hours(recent, now), Some(2));
-        assert!(!is_waiting_stale(waiting_age_hours(recent, now)));
-        assert_eq!(waiting_age_hours(stale, now), Some(48));
-        assert!(is_waiting_stale(waiting_age_hours(stale, now)));
+        // 相对 Utc::now() 构造时间戳：dashboard 内部用 wall clock 算 stale
+        let now = chrono::Utc::now();
+        let recent = (now - chrono::Duration::hours(2)).to_rfc3339();
+        let stale = (now - chrono::Duration::hours(48)).to_rfc3339();
+        assert_eq!(waiting_age_hours(&recent, now), Some(2));
+        assert!(!is_waiting_stale(waiting_age_hours(&recent, now)));
+        assert_eq!(waiting_age_hours(&stale, now), Some(48));
+        assert!(is_waiting_stale(waiting_age_hours(&stale, now)));
         assert!(format_waiting_age_label(Some(2)).contains("2"));
         assert!(format_waiting_age_label(Some(48)).contains("天") || format_waiting_age_label(Some(48)).contains("久"));
 
-        let mut w_old = new_draft("w1", "等很久", stale);
+        let mut w_old = new_draft("w1", "等很久", &stale);
         w_old.status = CaseStatus::Waiting;
-        let mut w_new = new_draft("w2", "刚发", recent);
+        let mut w_new = new_draft("w2", "刚发", &recent);
         w_new.status = CaseStatus::Waiting;
-        let mut cand = new_draft("p1", "有候选", "2026-07-25T11:00:00Z");
+        let cand_t = (now - chrono::Duration::hours(1)).to_rfc3339();
+        let mut cand = new_draft("p1", "有候选", &cand_t);
         cand.status = CaseStatus::Resolved;
         cand.person_candidates = vec![PersonCandidate {
             name: "张三".into(),
@@ -952,6 +1211,7 @@ mod tests {
         }];
         let dash = build_today_dashboard(&[w_old, w_new, cand], &[], &[], 3);
         assert!(dash.action_queue.is_empty(), "waiting must not fake action queue");
+        assert!(dash.priority_actions.is_empty(), "waiting must not enter primary");
         assert_eq!(dash.waiting.len(), 2);
         assert_eq!(dash.waiting[0].id, "w1"); // older first
         assert!(dash.waiting_stale_ids.contains(&"w1".into()));

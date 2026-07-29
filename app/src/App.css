@@ -2267,6 +2267,72 @@ select:not(.select-native-sr) {
   border: 2.5px solid var(--ink);
   box-shadow: 0 4px 0 rgba(28, 20, 16, 0.06);
 }
+/* 今天主清单：状态感知主动作 */
+.today-action-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.today-action-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 4px;
+  border-bottom: 1.5px dashed var(--line);
+}
+.today-action-item:last-child {
+  border-bottom: none;
+}
+.today-action-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+}
+.today-action-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.today-action-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--ink, #1a1a1a);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+}
+.today-action-source {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e8f0ff;
+  color: #1e4a9a;
+}
+.today-action-title {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+.today-action-goal {
+  font-size: 12.5px;
+  font-weight: 600;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.today-action-cta {
+  flex-shrink: 0;
+}
 .today-empty-enhanced {
   padding: 20px 12px 24px;
 }

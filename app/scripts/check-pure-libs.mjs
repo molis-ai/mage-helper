@@ -51,6 +51,12 @@ import {
   personEnrichHasSubstance,
   projectEnrichHasSubstance,
 } from './src/lib/enrichUi.ts';
+import {
+  buildPrimaryActionsFromCases,
+  primaryActionLabelForStatus,
+  resolveTodayPrimaryActions,
+  TODAY_PRIMARY_MAX,
+} from './src/lib/todayActions.ts';
 
 // 可抄话与策略不得整段同文
 {
@@ -99,6 +105,42 @@ import {
   assert.equal(ready.persons.length, 1);
   assert.equal(ready.persons[0].name, '空');
   assert.ok(skipped.some((s) => s.includes('空')));
+}
+
+// 今天主清单：状态动作差异、≤3、waiting 不入队
+{
+  assert.equal(TODAY_PRIMARY_MAX, 3);
+  assert.equal(primaryActionLabelForStatus('need_action').label, '出可抄方案');
+  assert.equal(primaryActionLabelForStatus('need_input').label, '补关键信息');
+  assert.equal(primaryActionLabelForStatus('need_intent').label, '确认意图');
+  assert.equal(primaryActionLabelForStatus('need_action', true).kind, 'meeting');
+  const built = buildPrimaryActionsFromCases(
+    [
+      { id: '1', title: 'a', status: 'need_action', goal: 'g' },
+      { id: '2', title: 'b', status: 'need_input', goal: '' },
+      { id: '3', title: 'c', status: 'waiting', goal: '' },
+      { id: '4', title: 'd', status: 'need_intent', goal: '' },
+      { id: '5', title: 'e', status: 'analyzing', goal: '' },
+    ],
+    3,
+  );
+  assert.ok(built.length <= 3);
+  assert.ok(!built.some((x) => x.status === 'waiting'));
+  assert.notEqual(built[0].actionLabel, built[1]?.actionLabel);
+  const fromBe = resolveTodayPrimaryActions({
+    priorityActions: [
+      {
+        caseId: 'x',
+        title: 'x',
+        status: 'need_action',
+        actionLabel: '出可抄方案',
+        actionKind: 'need_action',
+      },
+    ],
+    actionQueue: [],
+  });
+  assert.equal(fromBe.length, 1);
+  assert.equal(fromBe[0].caseId, 'x');
 }
 
 // pipeline note 用户可读：藏起 Tool / 模型 id

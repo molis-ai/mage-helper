@@ -38,6 +38,9 @@ pub struct Fact {
     /// confirmed | guessed | missing
     pub status: String,
     pub text: String,
+    /// 分析阶段生成的候选确认答案；旧数据没有该字段时按空数组处理。
+    #[serde(default)]
+    pub options: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -274,6 +277,7 @@ pub fn busy_stage_label(stage: &str) -> &'static str {
         "loading" => "加载事情…",
         "analyze" => "拆局中：穿透表面、对齐事实…",
         "advice" => "给方案中：组织判断与可抄话术…",
+        "confirm" => "记录确认：同步事实与目标…",
         "revise" => "根据对方回复重算方案…",
         "rewrite" => "改写话术中…",
         "enrich" => "从材料提炼人物/项目…",
@@ -1318,6 +1322,7 @@ mod tests {
             vec![Fact {
                 status: "missing".into(),
                 text: "截止日期？".into(),
+                options: vec![],
             }],
             "t1",
         );
@@ -1327,6 +1332,7 @@ mod tests {
             vec![Fact {
                 status: "confirmed".into(),
                 text: "周五".into(),
+                options: vec![],
             }],
             "t2",
         );

@@ -11,6 +11,8 @@ export type CaseStatus =
 export interface Fact {
   status: string;
   text: string;
+  /** 分析阶段给出的可选确认答案，旧数据缺失时为空。 */
+  options?: string[];
 }
 
 export interface Advice {

@@ -42,7 +42,7 @@ import {
   projectEnrichPreviewLine,
 } from '../lib/enrichUi';
 import { pipelineNoteForUi, pipelineNoteIsLocalFallback } from '../lib/pipelineNoteUi';
-import { MageAvatar, MageBubble } from '../components/MageAvatar';
+import { MageAvatar } from '../components/MageAvatar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ShareModal } from '../components/ShareModal';
 import { ResolveModal } from '../components/ResolveModal';
@@ -53,6 +53,33 @@ import { speakerParsedTag, type SpeakerRole } from '../lib/speakerLabel';
 
 const REWRITE_STYLES = ['更短', '更硬', '更软', '更口语'];
 type DockMode = 'reply' | 'fact' | 'ask';
+
+const DEFAULT_INTENT_OPTIONS = [
+  '两件都做，帮我排先后',
+  '保住核心目标，其他可以降级',
+  '我不想接这件事',
+  '先比较不同选择',
+];
+
+function factFallbackOptions(text: string): string[] {
+  const t = text.toLowerCase();
+  if (/(哪一步|哪个环节|影响|挤掉|上线|发布|联调|测试)/.test(t)) {
+    return ['联调', '测试回归', '发布准备', '还不确定'];
+  }
+  if (/(谁|对方|人物|关系|老板|同事|汇报)/.test(t)) {
+    return ['老板 / 决策人', '平级协作', '需要对方配合', '还不确定'];
+  }
+  if (/(给谁|用途|文档|汇报|看)/.test(t)) {
+    return ['老板自己看', '向上汇报', '跨团队同步', '还不确定'];
+  }
+  return ['是', '不是', '还不确定'];
+}
+
+function factQuestion(text: string): string {
+  const cleaned = text.trim();
+  if (!cleaned) return '这条信息是什么？';
+  return cleaned.endsWith('？') || cleaned.endsWith('?') ? cleaned : `${cleaned}？`;
+}
 
 export function CaseWorkbench({
   id,
@@ -107,6 +134,8 @@ export function CaseWorkbench({
   const [ideaPick, setIdeaPick] = useState('');
   const [newProjectName, setNewProjectName] = useState('');
   const [userNotesDraft, setUserNotesDraft] = useState('');
+  const [factAnswerDrafts, setFactAnswerDrafts] = useState<Record<number, string>>({});
+  const [confirmationOpen, setConfirmationOpen] = useState(false);
   const [enrich, setEnrich] = useState<EntityEnrichment | null>(null);
   const [enrichOff, setEnrichOff] = useState<Set<string>>(new Set());
   const [newPersonName, setNewPersonName] = useState('');
@@ -167,7 +196,14 @@ export function CaseWorkbench({
       setSpeechDraft(caseObj.advice?.speech || '');
       setUserNotesDraft(caseObj.userNotes || '');
       if (caseObj.status === 'waiting') setDock('reply');
-      if (caseObj.status === 'need_input') setDock('fact');
+      if (caseObj.status === 'need_input') {
+        setDock('fact');
+        setConfirmationOpen(true);
+      }
+      if (caseObj.status === 'need_intent') {
+        setDock('ask');
+        setConfirmationOpen(true);
+      }
       if (
         caseObj.status === 'need_action' &&
         !caseObj.advice?.speech &&
@@ -200,6 +236,9 @@ export function CaseWorkbench({
     getCase(id)
       .then((caseObj) => {
         setC(caseObj);
+        if (caseObj.status === 'need_input' || caseObj.status === 'need_intent') {
+          setConfirmationOpen(true);
+        }
         flash('材料已从拖放/粘贴加入');
       })
       .catch((e) => setErr(String(e)));
@@ -222,12 +261,18 @@ export function CaseWorkbench({
   }
 
   const pickIntent = async (goal: string) => {
+    if (!goal.trim()) return;
     try {
-      await runStage('advice', async () => {
-        const next = await generateAdvice(id, goal, provider, model);
-        setC(next);
-        setSpeechDraft(next.advice?.speech || '');
-        flash('目标锁定');
+      await runStage('confirm', async () => {
+        const saved = await setCaseGoal(id, goal);
+        setGoalDraft(goal);
+        setC(saved);
+        setConfirmationOpen(true);
+        flash(
+          (saved.facts || []).some((f) => f.status === 'missing')
+            ? '目标已记下，还差事实确认'
+            : '目标已记下，请确认后出方案',
+        );
       });
     } catch {
       /* err set */
@@ -238,11 +283,16 @@ export function CaseWorkbench({
     try {
       await runStage('advice', async () => {
         let next = await setCaseGoal(id, goalDraft);
-        if (goalDraft.trim() && (!next.advice?.speech || next.goal !== c.goal)) {
+        if (
+          goalDraft.trim() &&
+          canAutoGenerateAdvice(next.status) &&
+          (!next.advice?.speech || next.goal !== c.goal)
+        ) {
           next = await generateAdvice(id, goalDraft, provider, model);
         }
         setC(next);
         setSpeechDraft(next.advice?.speech || '');
+        if (next.advice?.speech) setConfirmationOpen(false);
         setEditingGoal(false);
         flash('目标已更新');
       });
@@ -324,21 +374,15 @@ export function CaseWorkbench({
     setStage('other');
     try {
       const facts: Fact[] = [
-        ...(c.facts || []).map((f) =>
-          f.status === 'missing' ? { ...f, status: 'confirmed', text: f.text } : f,
-        ),
-        { status: 'confirmed', text: factDraft.trim() },
+        ...(c.facts || []),
+        { status: 'confirmed', text: factDraft.trim(), options: [] },
       ];
       let next = await updateCaseFacts(id, facts);
-      // 仅状态就绪才出方案，避免 need_input 时因 goal 抢跑
-      if (canAutoGenerateAdvice(next.status)) {
-        setStage('advice');
-        next = await generateAdvice(id, next.goal || goalDraft, provider, model);
-      }
       setC(next);
       setSpeechDraft(next.advice?.speech || '');
       setFactDraft('');
-      flash('事实已补');
+      setConfirmationOpen(true);
+      flash(next.status === 'need_action' ? '事实已补，请确认后出方案' : '事实已补');
     } catch (e) {
       setErr(String(e));
     } finally {
@@ -346,23 +390,47 @@ export function CaseWorkbench({
     }
   };
 
-  const markFactConfirmed = async (idx: number) => {
+  const confirmFactAnswer = async (idx: number, answer: string) => {
+    const normalized = answer.trim();
+    if (!normalized) return;
+    const current = c.facts?.[idx];
+    if (!current) return;
     const facts = (c.facts || []).map((f, i) =>
-      i === idx ? { ...f, status: 'confirmed' } : f,
+      i === idx
+        ? {
+            ...f,
+            status: 'confirmed',
+            options: [],
+            text: `${f.text.replace(/（用户确认：.*）$/, '')}（用户确认：${normalized}）`,
+          }
+        : f,
     );
-    setBusy(true);
+    setStage('confirm');
     try {
-      let next = await updateCaseFacts(id, facts);
-      if (canAutoGenerateAdvice(next.status)) {
-        next = await generateAdvice(id, next.goal, provider, model);
-      }
+      const next = await updateCaseFacts(id, facts);
       setC(next);
       setSpeechDraft(next.advice?.speech || '');
+      setFactAnswerDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[idx];
+        return copy;
+      });
+      setConfirmationOpen(true);
+      flash(next.status === 'need_action' ? '这项已确认，可以出方案' : '这项已确认');
     } catch (e) {
       setErr(String(e));
     } finally {
-      setBusy(false);
+      setStage('idle');
     }
+  };
+
+  const focusConfirmItem = (idx: number) => {
+    setConfirmationOpen(true);
+    window.setTimeout(() => {
+      const node = document.getElementById(`confirm-fact-${idx}`);
+      node?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      node?.querySelector<HTMLInputElement>('input, button')?.focus();
+    }, 220);
   };
 
   const ask = async () => {
@@ -398,7 +466,15 @@ export function CaseWorkbench({
       }
       setC(next);
       setSpeechDraft(next.advice?.speech || '');
-      if (next.status === 'need_input') setDock('fact');
+      if (next.status === 'need_input') {
+        setDock('fact');
+        setConfirmationOpen(true);
+      } else if (next.status === 'need_intent') {
+        setDock('ask');
+        setConfirmationOpen(true);
+      } else if (next.advice?.speech) {
+        setConfirmationOpen(false);
+      }
       flash('已重拆');
     } catch (e) {
       setErr(String(e));
@@ -478,6 +554,35 @@ export function CaseWorkbench({
   const isClosed = c.status === 'resolved' || c.status === 'abandoned';
   const factTone = (s: string) =>
     s === 'confirmed' ? 'confirmed' : s === 'missing' ? 'missing' : 'guessed';
+  const factStatusLabel = (s: string) =>
+    s === 'confirmed' ? '已确认' : s === 'missing' ? '待确认' : '马哥推测';
+  const missingFacts = (c.facts || [])
+    .map((fact, index) => ({ fact, index }))
+    .filter(({ fact }) => fact.status === 'missing');
+  const needsGoalConfirmation = !c.goal.trim() || c.needsIntent || isIntent;
+  const showConfirmation = !isClosed && confirmationOpen;
+  const requiredRemaining = missingFacts.length + (needsGoalConfirmation ? 1 : 0);
+  const confirmationTotal = Math.max(1, (c.facts || []).length + 1);
+  const confirmationDone =
+    (!needsGoalConfirmation && c.goal.trim() ? 1 : 0) +
+    (c.facts || []).filter((fact) => fact.status !== 'missing').length;
+  const confirmationProgress = Math.round((confirmationDone / confirmationTotal) * 100);
+  const intentOptions = c.intentOptions?.length ? c.intentOptions : DEFAULT_INTENT_OPTIONS;
+
+  const generateFromConfirmation = async () => {
+    if (requiredRemaining > 0 || !(c.goal || goalDraft).trim()) return;
+    try {
+      await runStage('advice', async () => {
+        const next = await generateAdvice(id, c.goal || goalDraft, provider, model);
+        setC(next);
+        setSpeechDraft(next.advice?.speech || '');
+        setConfirmationOpen(false);
+        flash('确认完毕，方案已出');
+      });
+    } catch {
+      /* err set */
+    }
+  };
 
   const primaryCopy = async () => {
     await copySpeech();
@@ -504,62 +609,8 @@ export function CaseWorkbench({
         onConfirm={doAbandonConfirm}
       />
 
-      {isIntent ? (
-        <div className="page" style={{ maxWidth: 560 }}>
-          <button type="button" className="btn ghost sm" onClick={() => navigate({ name: 'today' })}>
-            ← 今天
-          </button>
-          <MageBubble mood="think">多目标时我才问。没有标准答案，你选最想保住的。</MageBubble>
-          <h1 style={{ fontSize: 22, fontWeight: 800, marginBottom: 8 }}>你最想保住什么？</h1>
-          <div className="intent-list">
-            {(c.intentOptions?.length
-              ? c.intentOptions
-              : ['稳住关系，温和推进', '保住边界，明确拒绝', '先摸清对方真实意图']
-            ).map((opt) => (
-              <button
-                key={opt}
-                type="button"
-                className="intent-opt"
-                disabled={busy}
-                onClick={() => pickIntent(opt)}
-              >
-                {opt}
-              </button>
-            ))}
-          </div>
-          <label className="field">
-            或自己写目标
-            <input value={goalDraft} onChange={(e) => setGoalDraft(e.target.value)} />
-          </label>
-          <Btn variant="primary" disabled={busy || !goalDraft.trim()} onClick={() => pickIntent(goalDraft)}>
-            用这个目标出方案
-          </Btn>
-          {(c.facts || []).length > 0 && (
-            <div className="panel" style={{ marginTop: 16 }}>
-              <h2>事实条</h2>
-              {(c.facts || []).map((f, i) => (
-                <div key={i} className="fact-row">
-                  <span className={`fact-status ${factTone(f.status)}`}>{f.status}</span>
-                  <span>{f.text}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          {err && (
-            <div className="error" data-testid="workbench-error" role="alert">
-              {err}
-            </div>
-          )}
-          {busy && busyStageLabel(stage) && (
-            <div className="banner busy-stage" data-testid="workbench-busy" data-stage={stage}>
-              <MageAvatar mood="think" size={28} bounce className="sm" />
-              {busyStageLabel(stage)}
-            </div>
-          )}
-        </div>
-      ) : (
-        <div className="workbench-grid">
-          <div className="workbench-main">
+      <div className="workbench-grid">
+        <div className="workbench-main">
             <div className="ws-topbar">
               <div>
                 <div className="row-actions" style={{ marginTop: 0, gap: 4 }}>
@@ -640,16 +691,154 @@ export function CaseWorkbench({
               </div>
             )}
 
-            {isNeedInput && (
-              <MageBubble mood="think">
-                还差一句关键信息。补上就能出可抄方案——不整页问卷。
-              </MageBubble>
+            {showConfirmation && (
+              <section className="confirmation-panel" data-testid="confirmation-workbench">
+                <div className="confirmation-head">
+                  <div>
+                    <div className="confirmation-kicker">先把这件事对齐</div>
+                    <h2>需要你确认</h2>
+                    <p>
+                      {isIntent
+                        ? '我知道事情发生了什么，但你想保住什么还不明确。点一个最接近的，后面的方案和话术会完全不同。'
+                        : '右边卡片里的待确认信息，我先搬到这里。大多数直接点选，只有没有合适答案时才需要输入。'}
+                    </p>
+                  </div>
+                  <span className={requiredRemaining ? 'confirmation-count pending' : 'confirmation-count done'}>
+                    {requiredRemaining ? `还差 ${requiredRemaining} 项` : '已对齐'}
+                  </span>
+                </div>
+
+                <div className="confirmation-progress" aria-hidden="true">
+                  <span
+                    style={{
+                      width: `${Math.max(8, Math.min(100, confirmationProgress))}%`,
+                    }}
+                  />
+                </div>
+
+                {needsGoalConfirmation && (
+                  <div className="confirmation-item" id="confirm-goal">
+                    <div className="confirmation-item-meta">
+                      <span className="confirmation-index">目标</span>
+                      <span className="confirmation-required">必须确认</span>
+                    </div>
+                    <h3>你这次最想保住什么？</h3>
+                    <p className="confirmation-help">这会决定马哥是帮你排先后、争取降级，还是准备拒绝边界。</p>
+                    <div className="confirmation-options">
+                      {intentOptions.map((opt) => (
+                        <button
+                          key={opt}
+                          type="button"
+                          className={goalDraft === opt ? 'confirm-option selected' : 'confirm-option'}
+                          disabled={busy}
+                          aria-pressed={goalDraft === opt}
+                          onClick={() => setGoalDraft(opt)}
+                        >
+                          {opt}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="confirmation-custom">
+                      <input
+                        value={intentOptions.includes(goalDraft) ? '' : goalDraft}
+                        onChange={(e) => setGoalDraft(e.target.value)}
+                        placeholder="都不是？补一句你的底线或顾虑…"
+                        disabled={busy}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && goalDraft.trim() && !busy) {
+                            e.preventDefault();
+                            void pickIntent(goalDraft);
+                          }
+                        }}
+                      />
+                      <Btn
+                        size="sm"
+                        variant="primary"
+                        disabled={busy || !goalDraft.trim()}
+                        onClick={() => pickIntent(goalDraft)}
+                      >
+                        用这个目标
+                      </Btn>
+                    </div>
+                  </div>
+                )}
+
+                {missingFacts.map(({ fact, index }) => {
+                  const options = fact.options?.length ? fact.options : factFallbackOptions(fact.text);
+                  const draft = factAnswerDrafts[index] || '';
+                  return (
+                    <div className="confirmation-item" id={`confirm-fact-${index}`} key={`confirm-${index}`}>
+                      <div className="confirmation-item-meta">
+                        <span className="confirmation-index">事实 {index + 1}</span>
+                        <span className="confirmation-required">必须确认</span>
+                      </div>
+                      <h3>{factQuestion(fact.text)}</h3>
+                      <p className="confirmation-help">选一个最接近的；这条答案会同步更新右侧事实卡片。</p>
+                      <div className="confirmation-options">
+                        {options.map((option) => (
+                          <button
+                            key={option}
+                            type="button"
+                            className={draft === option ? 'confirm-option selected' : 'confirm-option'}
+                            disabled={busy}
+                            aria-pressed={draft === option}
+                            onClick={() => {
+                              setFactAnswerDrafts((prev) => ({ ...prev, [index]: option }));
+                            }}
+                          >
+                            {option}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="confirmation-custom">
+                        <input
+                          value={draft}
+                          onChange={(e) =>
+                            setFactAnswerDrafts((prev) => ({ ...prev, [index]: e.target.value }))
+                          }
+                          placeholder="没有合适选项，补一句…"
+                          disabled={busy}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && draft.trim() && !busy) {
+                              e.preventDefault();
+                              void confirmFactAnswer(index, draft);
+                            }
+                          }}
+                        />
+                        <Btn
+                          size="sm"
+                          variant="primary"
+                          disabled={busy || !draft.trim()}
+                          onClick={() => confirmFactAnswer(index, draft)}
+                        >
+                          确认这一项
+                        </Btn>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                <div className="confirmation-footer">
+                  <span className="muted small">
+                    {requiredRemaining ? `还差 ${requiredRemaining} 项必须确认，完成后才会出最终方案。` : '信息已对齐，可以让马哥出最终方案。'}
+                  </span>
+                  {!hasAdvice && (
+                    <Btn
+                      variant="primary"
+                      disabled={busy || requiredRemaining > 0 || !(c.goal || goalDraft).trim()}
+                      onClick={generateFromConfirmation}
+                    >
+                      确认完毕，出方案和话术
+                    </Btn>
+                  )}
+                </div>
+              </section>
             )}
 
             {/* Goal */}
             <div className="goal">
               <div style={{ flex: 1 }}>
-                <div className="lbl">目标</div>
+                <div className="lbl">用户诉求</div>
                 {editingGoal ? (
                   <div className="row-actions" style={{ marginTop: 6 }}>
                     <input
@@ -684,156 +873,29 @@ export function CaseWorkbench({
               </div>
             </div>
 
-            <section className="panel" style={{ maxWidth: 620 }}>
-              <h2>你的判断 / 需求</h2>
-              <textarea
-                rows={2}
-                value={userNotesDraft}
-                onChange={(e) => setUserNotesDraft(e.target.value)}
-                placeholder="这件事你怎么看？要什么结果？"
-                disabled={isClosed}
-              />
-              {!isClosed && (
-                <Btn
-                  size="sm"
-                  disabled={busy}
-                  onClick={() =>
-                    runAsset('已记下你的判断', () => setCaseUserNotes(id, userNotesDraft), false)
-                  }
-                >
-                  保存判断
-                </Btn>
-              )}
-            </section>
-
-            {!isClosed && (
-              <section className="panel asset-enrich-panel" style={{ maxWidth: 620 }}>
-                <h2>资产与关系</h2>
-                <p className="muted small" style={{ marginTop: 0 }}>
-                  先「生成建议」预览，点「采纳并挂接」才写入本地人物/项目。空壳（仅姓名）会跳过；已有画像字段不会被静默覆盖。
+            {(!showConfirmation || userNotesDraft.trim()) && (
+              <section className="panel user-notes-panel" style={{ maxWidth: 620 }}>
+                <h2>补充你的底线（可选）</h2>
+                <p className="muted small" style={{ margin: '0 0 8px', fontWeight: 600 }}>
+                  上面的选项不够准确时，再补一句你的顾虑；不用把事情重新讲一遍。
                 </p>
-                <div className="row-actions" style={{ marginTop: 8 }}>
+                <textarea
+                  rows={2}
+                  value={userNotesDraft}
+                  onChange={(e) => setUserNotesDraft(e.target.value)}
+                  placeholder="例如：我想保住上线，但不想替这份文档兜底…"
+                  disabled={isClosed}
+                />
+                {!isClosed && (
                   <Btn
                     size="sm"
-                    variant="primary"
                     disabled={busy}
-                    onClick={async () => {
-                      try {
-                        await runStage('asset', async () => {
-                          const e = await suggestEntityEnrichment(id, provider, model);
-                          setEnrich(e);
-                          setEnrichOff(new Set());
-                          flash('已生成建议（尚未写入）');
-                        });
-                      } catch {
-                        /* err set */
-                      }
-                    }}
+                    onClick={() =>
+                      runAsset('已记下你的判断', () => setCaseUserNotes(id, userNotesDraft), false)
+                    }
                   >
-                    生成人物·项目建议
+                    保存判断
                   </Btn>
-                  {enrich && (
-                    <Btn
-                      size="sm"
-                      variant="primary"
-                      disabled={busy}
-                      onClick={() => {
-                        const { ready, skipped } = filterEnrichForApply(enrich, enrichOff);
-                        if (
-                          (ready.persons || []).length === 0 &&
-                          (ready.projects || []).length === 0 &&
-                          !(ready.caseUserNotes || '').trim()
-                        ) {
-                          flash(
-                            skipped.length
-                              ? `无可写入项（${skipped.join('；')}）`
-                              : '请先勾选有画像/上下文的建议',
-                          );
-                          return;
-                        }
-                        const msg =
-                          ready.summary ||
-                          `已挂接 ${ready.persons?.length || 0} 人 · ${ready.projects?.length || 0} 项`;
-                        void runAsset(msg, async () => {
-                          const [next] = await applyEntityEnrichment(id, ready);
-                          setEnrich(null);
-                          setEnrichOff(new Set());
-                          if (skipped.length) {
-                            flash(`${msg}；跳过：${skipped.join('；')}`);
-                          }
-                          return next;
-                        });
-                      }}
-                    >
-                      采纳并挂接
-                    </Btn>
-                  )}
-                  {enrich && (
-                    <Btn size="sm" variant="ghost" onClick={() => setEnrich(null)}>
-                      丢弃
-                    </Btn>
-                  )}
-                </div>
-                {enrich && (
-                  <div className="enrich-preview">
-                    <p className="muted" style={{ fontWeight: 600 }}>
-                      {enrich.summary || '（无摘要）'}（可逐条勾选；空壳将跳过，未勾选不写入）
-                    </p>
-                    {(enrich.persons || []).map((p, i) => (
-                      <label
-                        key={`p-${i}`}
-                        className="enrich-item"
-                        style={{
-                          display: 'flex',
-                          alignItems: 'flex-start',
-                          gap: 6,
-                          fontSize: 13,
-                          fontWeight: 600,
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={!enrichOff.has(`p-${i}`)}
-                          onChange={(e) => {
-                            const next = new Set(enrichOff);
-                            if (e.target.checked) next.delete(`p-${i}`);
-                            else next.add(`p-${i}`);
-                            setEnrichOff(next);
-                          }}
-                        />
-                        <span>{personEnrichPreviewLine(p)}</span>
-                      </label>
-                    ))}
-                    {(enrich.projects || []).map((p, i) => (
-                      <label
-                        key={`pr-${i}`}
-                        className="enrich-item"
-                        style={{
-                          display: 'flex',
-                          alignItems: 'flex-start',
-                          gap: 6,
-                          fontSize: 13,
-                          fontWeight: 600,
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={!enrichOff.has(`pr-${i}`)}
-                          onChange={(e) => {
-                            const next = new Set(enrichOff);
-                            if (e.target.checked) next.delete(`pr-${i}`);
-                            else next.add(`pr-${i}`);
-                            setEnrichOff(next);
-                          }}
-                        />
-                        <span>{projectEnrichPreviewLine(p)}</span>
-                      </label>
-                    ))}
-                    {(enrich.persons || []).length === 0 &&
-                      (enrich.projects || []).length === 0 && (
-                        <p className="muted small">未识别到人物/项目，可补材料后重试。</p>
-                      )}
-                  </div>
                 )}
               </section>
             )}
@@ -1012,25 +1074,33 @@ export function CaseWorkbench({
               <p style={{ margin: 0, fontWeight: 600, fontSize: 13 }}>
                 {hasAdvice
                   ? '话术在左边黄纸上。抄走、发出去、贴回复——同一 Case 一直活着。'
-                  : '先对齐目标。拆完会出判断 + 可抄方案。'}
+                  : isIntent
+                    ? '这次最想保住什么？选项和输入框都在左边，选完我再给方案。'
+                    : isNeedInput
+                      ? '右边只给你看依据。待确认内容请到左边填写，填完我会同步更新这里。'
+                      : '先对齐目标。拆完会出判断 + 可抄方案。'}
               </p>
             </div>
 
-            <h3>事实</h3>
-            {(c.facts || []).length === 0 && (
-              <div className="side-card muted">暂无事实条</div>
-            )}
-            {(c.facts || []).map((f, i) => (
-              <div key={i} className="side-card">
-                <span className={`fact-status ${factTone(f.status)}`}>{f.status}</span> {f.text}
-                {f.status === 'missing' && !isClosed && (
-                  <Btn size="sm" variant="ghost" disabled={busy} onClick={() => markFactConfirmed(i)}>
-                    标为已确认
-                  </Btn>
-                )}
-              </div>
-            ))}
+            <div className="side-section fact-evidence">
+              <h3>马哥拆句 · 判断依据</h3>
+              {(c.facts || []).length === 0 && (
+                <div className="side-card muted">暂无事实条</div>
+              )}
+              {(c.facts || []).map((f, i) => (
+                <div key={i} className="side-card">
+                  <span className={`fact-status ${factTone(f.status)}`}>{factStatusLabel(f.status)}</span>{' '}
+                  {f.text}
+                  {f.status === 'missing' && !isClosed && (
+                    <Btn size="sm" variant="ghost" disabled={busy} onClick={() => focusConfirmItem(i)}>
+                      去左侧填写
+                    </Btn>
+                  )}
+                </div>
+              ))}
+            </div>
 
+            <div className="side-context-label">材料与来源</div>
             <CaseMaterialsSide
               materials={c.materials || []}
               isClosed={isClosed}
@@ -1041,6 +1111,118 @@ export function CaseWorkbench({
               setSpeaker={setMatSpeaker}
               onAdd={addMat}
             />
+
+            <div className="side-context-label">本事情的人物与项目</div>
+
+            {!isClosed && (
+              <section className="side-section asset-enrich-context">
+                <h3>待记入画像 · 可选</h3>
+                <p className="muted small" style={{ marginTop: 0 }}>
+                  先预览，再决定只挂本事情，还是记进长期人物/项目画像。
+                </p>
+                <div className="row-actions" style={{ marginTop: 8 }}>
+                  <Btn
+                    size="sm"
+                    variant="primary"
+                    disabled={busy}
+                    onClick={async () => {
+                      try {
+                        await runStage('asset', async () => {
+                          const e = await suggestEntityEnrichment(id, provider, model);
+                          setEnrich(e);
+                          setEnrichOff(new Set());
+                          flash('已生成建议（尚未写入）');
+                        });
+                      } catch {
+                        /* err set */
+                      }
+                    }}
+                  >
+                    生成建议
+                  </Btn>
+                  {enrich && (
+                    <Btn
+                      size="sm"
+                      variant="primary"
+                      disabled={busy}
+                      onClick={() => {
+                        const { ready, skipped } = filterEnrichForApply(enrich, enrichOff);
+                        if (
+                          (ready.persons || []).length === 0 &&
+                          (ready.projects || []).length === 0 &&
+                          !(ready.caseUserNotes || '').trim()
+                        ) {
+                          flash(
+                            skipped.length
+                              ? `无可写入项（${skipped.join('；')}）`
+                              : '请先勾选有画像/上下文的建议',
+                          );
+                          return;
+                        }
+                        const msg =
+                          ready.summary ||
+                          `已挂接 ${ready.persons?.length || 0} 人 · ${ready.projects?.length || 0} 项`;
+                        void runAsset(msg, async () => {
+                          const [next] = await applyEntityEnrichment(id, ready);
+                          setEnrich(null);
+                          setEnrichOff(new Set());
+                          if (skipped.length) flash(`${msg}；跳过：${skipped.join('；')}`);
+                          return next;
+                        });
+                      }}
+                    >
+                      采纳
+                    </Btn>
+                  )}
+                  {enrich && (
+                    <Btn size="sm" variant="ghost" onClick={() => setEnrich(null)}>
+                      收起
+                    </Btn>
+                  )}
+                </div>
+                {enrich && (
+                  <div className="enrich-preview">
+                    <p className="muted" style={{ fontWeight: 600 }}>
+                      {enrich.summary || '（无摘要）'}（未勾选不会写入）
+                    </p>
+                    {(enrich.persons || []).map((p, i) => (
+                      <label key={`side-p-${i}`} className="enrich-item">
+                        <input
+                          type="checkbox"
+                          checked={!enrichOff.has(`p-${i}`)}
+                          onChange={(e) => {
+                            const next = new Set(enrichOff);
+                            if (e.target.checked) next.delete(`p-${i}`);
+                            else next.add(`p-${i}`);
+                            setEnrichOff(next);
+                          }}
+                        />
+                        <span>{personEnrichPreviewLine(p)}</span>
+                      </label>
+                    ))}
+                    {(enrich.projects || []).map((p, i) => (
+                      <label key={`side-pr-${i}`} className="enrich-item">
+                        <input
+                          type="checkbox"
+                          checked={!enrichOff.has(`pr-${i}`)}
+                          onChange={(e) => {
+                            const next = new Set(enrichOff);
+                            if (e.target.checked) next.delete(`pr-${i}`);
+                            else next.add(`pr-${i}`);
+                            setEnrichOff(next);
+                          }}
+                        />
+                        <span>{projectEnrichPreviewLine(p)}</span>
+                      </label>
+                    ))}
+                    {(enrich.persons || []).length === 0 &&
+                      (enrich.projects || []).length === 0 && (
+                        <p className="muted small">未识别到人物/项目，可补材料后重试。</p>
+                      )}
+                  </div>
+                )}
+              </section>
+            )}
 
             {(c.personCandidates || []).length > 0 && (
               <div className="side-section" data-testid="candidates-section">
@@ -1255,16 +1437,16 @@ export function CaseWorkbench({
               )}
             </div>
 
+            <div className="side-context-label">隐私与写入范围</div>
             <h3>出域</h3>
             <div className="side-card muted">
               原始材料默认本地。调模型时仅送分析必需片段。
             </div>
           </aside>
-        </div>
-      )}
+      </div>
 
       {/* Dock */}
-      {!isIntent && !isClosed && (
+      {!isClosed && (
         <div className="fixed-dock">
           <div className="dock-inner" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
             <div className="dock-modes" style={{ display: 'flex', gap: 6, marginBottom: 6 }}>

@@ -29,6 +29,7 @@ struct RawAnalysis {
 struct RawFact {
     status: Option<String>,
     text: Option<String>,
+    options: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -91,7 +92,19 @@ pub fn parse_analysis_json(raw: &str) -> Result<AnalysisResult, String> {
         .filter_map(|f| {
             let text = f.text.filter(|s| !s.trim().is_empty())?;
             let status = f.status.unwrap_or_else(|| "guessed".into());
-            Some(Fact { status, text })
+            let options = f
+                .options
+                .unwrap_or_default()
+                .into_iter()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .take(5)
+                .collect();
+            Some(Fact {
+                status,
+                text,
+                options,
+            })
         })
         .collect::<Vec<_>>();
 
@@ -163,11 +176,13 @@ pub fn offline_analyze(input: &str, material_texts: &[String]) -> AnalysisResult
         } else {
             format!("用户描述：{}", input.trim().chars().take(80).collect::<String>())
         },
+        options: vec![],
     }];
     if !material_texts.is_empty() {
         facts.push(Fact {
             status: "confirmed".into(),
             text: format!("附带 {} 段材料", material_texts.len()),
+            options: vec![],
         });
     }
     // Detect multi-goal ambiguity
@@ -464,7 +479,7 @@ mod tests {
     fn parse_valid_analysis() {
         let raw = r#"{
           "title": "老板催进度",
-          "facts": [{"status":"confirmed","text":"周五要demo"}],
+          "facts": [{"status":"confirmed","text":"周五要demo","options":["保住周五","调整节点"]}],
           "needs_intent": true,
           "intent_options": ["保住质量","赶上节点"],
           "draft_goal": ""
@@ -472,6 +487,7 @@ mod tests {
         let a = parse_analysis_json(raw).unwrap();
         assert_eq!(a.title, "老板催进度");
         assert_eq!(a.facts.len(), 1);
+        assert_eq!(a.facts[0].options, vec!["保住周五", "调整节点"]);
         assert!(a.needs_intent);
     }
 

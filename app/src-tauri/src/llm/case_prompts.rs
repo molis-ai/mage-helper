@@ -8,13 +8,14 @@ pub fn format_analyze() -> String {
 字段必须齐全：
 {
   "title": "短标题",
-  "facts": [{"status":"confirmed|guessed|missing","text":"..."}],
+  "facts": [{"status":"confirmed|guessed|missing","text":"...","options":["候选答案1","候选答案2"]}],
   "needs_intent": false,
   "intent_options": [],
   "draft_goal": "一句话目标或空串"
 }
 规则：
 - facts 至少 1 条；不编造材料里没有的事实；多目标才 needs_intent=true 并给 intent_options；中文。
+- 对 status=missing 的事实，尽量根据材料生成 2～5 个候选 options，选项要是用户能直接点选的答案；无法可靠生成时 options 为空，并保留用户自定义输入。
 - 用已 load 的 Skill 方法论识别对方真实意图；若 tool 阶段已创建/挂接实体，facts 可点名这些关系。
 - 若上下文含【关联历史事情】：写入与本案相关的脉络线索（勿整段照搬旧案结论）。
 - 若上下文含【人物关系】：facts/draft_goal 须体现权力结构、汇报线或利益冲突（有则写）。

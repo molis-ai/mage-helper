@@ -5,6 +5,7 @@ export type WorkbenchStage =
   | 'loading'
   | 'analyze'
   | 'advice'
+  | 'confirm'
   | 'revise'
   | 'rewrite'
   | 'enrich'
@@ -18,6 +19,7 @@ const LABELS: Record<WorkbenchStage, string> = {
   loading: '加载事情…',
   analyze: '拆局中：穿透表面、对齐事实…',
   advice: '给方案中：组织判断与可抄话术…',
+  confirm: '记录确认：同步事实与目标…',
   revise: '根据对方回复重算方案…',
   rewrite: '改写话术中…',
   enrich: '从材料提炼人物/项目…',

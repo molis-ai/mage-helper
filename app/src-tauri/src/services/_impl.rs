@@ -284,7 +284,14 @@ pub fn case_facts_prompt_block(case: &Case) -> String {
     let lines: Vec<String> = case
         .facts
         .iter()
-        .map(|f| format!("[{}] {}", f.status, f.text))
+        .map(|f| {
+            let options = if f.options.is_empty() {
+                String::new()
+            } else {
+                format!("（候选：{}）", f.options.join(" / "))
+            };
+            format!("[{}] {}{}", f.status, f.text, options)
+        })
         .collect();
     format!("【事实】\n{}", lines.join("\n"))
 }
@@ -301,7 +308,14 @@ pub fn case_prior_analysis_prompt_block(case: &Case) -> String {
     let facts = case
         .facts
         .iter()
-        .map(|f| format!("[{}] {}", f.status, f.text))
+        .map(|f| {
+            let options = if f.options.is_empty() {
+                String::new()
+            } else {
+                format!("（候选：{}）", f.options.join(" / "))
+            };
+            format!("[{}] {}{}", f.status, f.text, options)
+        })
         .collect::<Vec<_>>()
         .join("；");
     format!(
@@ -2339,6 +2353,7 @@ pub fn attach_meeting_case(
     case.facts = vec![crate::domain::Fact {
         status: "confirmed".into(),
         text: format!("关联会议：{title}"),
+        options: vec![],
     }];
     // 可辨会前材料：kind=meeting · parsed 带 calendar event
     case.materials.push(crate::domain::Material {
@@ -2981,6 +2996,7 @@ mod tests {
             older.facts = vec![Fact {
                 status: "confirmed".into(),
                 text: "上次 deadline 被压到周五".into(),
+                options: vec![],
             }];
             older = upsert_case(older).unwrap();
             older = link_person_to_case(&older.id, &p.id).unwrap();
@@ -3058,6 +3074,7 @@ mod tests {
             c.facts = vec![Fact {
                 status: "confirmed".into(),
                 text: "接口契约未定".into(),
+                options: vec![],
             }];
             c.advice.speech = "我们先对齐契约再排期".into();
             c.advice.judge = "催的是确定性".into();
@@ -3114,6 +3131,7 @@ mod tests {
             c.facts = vec![Fact {
                 status: "confirmed".into(),
                 text: "上线窗口是周五".into(),
+                options: vec![],
             }];
             c.user_notes = "不能再加需求".into();
             c.advice.caution = "别口头答应".into();
@@ -3362,6 +3380,7 @@ mod tests {
                 vec![Fact {
                     status: "missing".into(),
                     text: "截止？".into(),
+                    options: vec![],
                 }],
             )
             .unwrap();
@@ -3371,6 +3390,7 @@ mod tests {
                 vec![Fact {
                     status: "confirmed".into(),
                     text: "周五".into(),
+                    options: vec![],
                 }],
             )
             .unwrap();

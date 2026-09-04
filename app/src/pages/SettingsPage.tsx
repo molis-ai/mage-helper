@@ -27,6 +27,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ImConnectorPanel } from '../components/ImConnectorPanel';
 import { CalendarConnectPanel } from '../components/CalendarConnectPanel';
 import type { Route } from '../lib/types';
+import { wireBool, wireStr } from '../lib/wire';
 
 const PURPOSE_LABEL: Record<string, string> = {
   analyze: '拆局',
@@ -604,11 +605,10 @@ export function SettingsPage({
           <section className="panel" data-testid="settings-desktop-shell">
             <h2>桌面常驻</h2>
             <p className="muted small" style={{ fontWeight: 600, lineHeight: 1.5 }} data-testid="tray-note">
-              {shell?.trayNote || shell?.tray_note || '菜单栏托盘 · 最小化/关闭主窗 → 桌宠'}
+              {wireStr(shell, 'trayNote') || '菜单栏托盘 · 最小化/关闭主窗 → 桌宠'}
             </p>
             <p className="muted small" style={{ fontWeight: 600, lineHeight: 1.5 }} data-testid="autostart-note">
-              {shell?.autostartNote ||
-                shell?.autostart_note ||
+              {wireStr(shell, 'autostartNote') ||
                 '开机自启：若暂不可用，可稍后在本机重试'}
             </p>
             <div className="row-actions" style={{ marginTop: 8 }}>
@@ -627,19 +627,17 @@ export function SettingsPage({
               <Btn size="sm" variant="ghost" onClick={refreshShell}>
                 刷新状态
               </Btn>
-              {(shell?.autostartSupported ?? shell?.autostart_supported) && (
+              {wireBool(shell, 'autostartSupported') && (
                 <Btn
                   size="sm"
                   variant="primary"
                   disabled={autoBusy}
                   data-testid="autostart-toggle"
-                  onClick={() =>
-                    toggleAutostart(!(shell?.autostartEnabled ?? shell?.autostart_enabled))
-                  }
+                  onClick={() => toggleAutostart(!wireBool(shell, 'autostartEnabled'))}
                 >
                   {autoBusy
                     ? '…'
-                    : shell?.autostartEnabled || shell?.autostart_enabled
+                    : wireBool(shell, 'autostartEnabled')
                       ? '关闭开机自启'
                       : '开启开机自启'}
                 </Btn>

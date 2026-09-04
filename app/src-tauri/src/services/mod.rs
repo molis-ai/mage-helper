@@ -1,9 +1,15 @@
 //! Case pipeline orchestration (domain + store + optional LLM).
 //!
-//! 公开 API 从 `crate::services::*` 导出（`_impl` 为实现体）。
-//! 按领域拆分请直接改 `_impl` 或新增真实实现模块，勿再加空 re-export 壳。
+//! 按职责拆分：`common` 存储辅助、`prompts` 上下文拼装、`ops` 命令、`tests` 单测。
+//! 对外仍从 `crate::services::*` 导出，调用方不必改路径。
 
-#[path = "_impl.rs"]
-mod impl_;
+mod common;
+mod ops;
+mod prompts;
 
-pub use impl_::*;
+pub use common::*;
+pub use ops::*;
+pub use prompts::*;
+
+#[cfg(test)]
+mod tests;

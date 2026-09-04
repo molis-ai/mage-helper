@@ -8,7 +8,7 @@ mod oauth_guide;
 mod outlook;
 pub mod types;
 
-pub use oauth_guide::{all_cloud_guides, connect_guide, CalendarConnectGuide};
+pub use oauth_guide::{all_cloud_guides, CalendarConnectGuide};
 
 pub use types::{
     merge_and_sort, split_event_id, CalendarEvent, CalendarSourceStatus, EventInput, TimeRange,

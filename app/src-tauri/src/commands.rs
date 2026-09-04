@@ -11,6 +11,17 @@ use crate::state::{find_provider, is_minimax, normalize_model, AppState, Provide
 use tauri::ipc::Channel;
 use tauri::State;
 
+fn require_id(
+    snake: Option<String>,
+    camel: Option<String>,
+    label: &str,
+) -> Result<String, String> {
+    snake
+        .or(camel)
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| format!("缺少 {label}"))
+}
+
 // ── Calendar / existing ──────────────────────────────────────────
 
 /// 异步 + blocking 池，避免 osascript 堵死 Tauri 主 IPC 线程
@@ -90,13 +101,6 @@ pub async fn calendar_probe_source(
     source_id: String,
 ) -> Result<String, String> {
     calendar::probe_source(&state, &source_id).await
-}
-
-#[tauri::command]
-pub fn calendar_connect_guide(
-    source_id: String,
-) -> Result<calendar::CalendarConnectGuide, String> {
-    calendar::connect_guide(&source_id).ok_or_else(|| format!("无此源的连接指南: {source_id}"))
 }
 
 #[tauri::command]
@@ -202,10 +206,7 @@ pub fn delete_case(
     case_id: Option<String>,
     caseId: Option<String>,
 ) -> Result<(), String> {
-    let id = case_id
-        .or(caseId)
-        .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| "缺少 caseId".to_string())?;
+    let id = require_id(case_id, caseId, "caseId")?;
     services::delete_case(&id)
 }
 
@@ -237,6 +238,14 @@ pub fn update_case_facts(case_id: String, facts: Vec<Fact>) -> Result<Case, Stri
 #[tauri::command]
 pub fn add_case_material(case_id: String, material: Material) -> Result<Case, String> {
     services::add_case_material(&case_id, material)
+}
+
+#[tauri::command]
+pub fn update_case_materials(
+    case_id: String,
+    materials: Vec<Material>,
+) -> Result<Case, String> {
+    services::update_case_materials(&case_id, materials)
 }
 
 #[tauri::command]
@@ -406,10 +415,7 @@ pub fn delete_person(
     person_id: Option<String>,
     personId: Option<String>,
 ) -> Result<(), String> {
-    let id = person_id
-        .or(personId)
-        .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| "缺少 personId".to_string())?;
+    let id = require_id(person_id, personId, "personId")?;
     services::delete_person(&id)
 }
 
@@ -419,10 +425,7 @@ pub fn delete_project(
     project_id: Option<String>,
     projectId: Option<String>,
 ) -> Result<(), String> {
-    let id = project_id
-        .or(projectId)
-        .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| "缺少 projectId".to_string())?;
+    let id = require_id(project_id, projectId, "projectId")?;
     services::delete_project(&id)
 }
 

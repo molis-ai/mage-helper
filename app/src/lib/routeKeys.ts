@@ -4,6 +4,22 @@
  */
 import type { Route } from './types';
 
+const SETTINGS_ROUTE_NAMES = new Set<Route['name']>([
+  'settings',
+  'settingsModels',
+  'settingsIm',
+  'settingsCalendar',
+  'settingsPrivacy',
+  'settingsBackup',
+  'settingsDesktop',
+  'settingsEgress',
+  'settingsMore',
+]);
+
+export function isSettingsRouteName(name: Route['name'] | string): boolean {
+  return SETTINGS_ROUTE_NAMES.has(name as Route['name']);
+}
+
 export function routeContentKey(route: Route): string {
   switch (route.name) {
     case 'case':

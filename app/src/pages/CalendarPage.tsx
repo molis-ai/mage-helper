@@ -18,6 +18,7 @@ import {
   formatDatetimeLocal,
   isoToDatetimeLocal,
 } from '../lib/datetimeLocal';
+import { wireBool, wireStr } from '../lib/wire';
 
 function startOfDay(d: Date): Date {
   const x = new Date(d);
@@ -49,24 +50,21 @@ function fmtLocal(iso: string): string {
 }
 
 function sourceOf(ev: CalendarEvent): string {
-  return ev.sourceId || ev.source_id || 'local';
+  return wireStr(ev, 'sourceId') || 'local';
 }
 
 function labelOf(ev: CalendarEvent): string {
-  return ev.sourceLabel || ev.source_label || sourceOf(ev);
+  return wireStr(ev, 'sourceLabel') || sourceOf(ev);
 }
 
 function canCreate(st: CalendarSourceStatus | undefined): boolean {
   if (!st) return false;
-  return !!(st.capabilities?.canCreate ?? st.capabilities?.can_create);
+  return wireBool(st.capabilities, 'canCreate');
 }
 
 function canWrite(st: CalendarSourceStatus | undefined): boolean {
   if (!st) return false;
-  return !!(
-    (st.capabilities?.canUpdate ?? st.capabilities?.can_update) ||
-    (st.capabilities?.canDelete ?? st.capabilities?.can_delete)
-  );
+  return wireBool(st.capabilities, 'canUpdate') || wireBool(st.capabilities, 'canDelete');
 }
 
 type FormState = {
@@ -226,15 +224,7 @@ export function CalendarPage({
     setBusy(true);
     setErr(null);
     try {
-      const c = await attachMeetingCase(provider, model, {
-        id: ev.id,
-        title: ev.title,
-        start: ev.start,
-        end: ev.end,
-        meeting_url: ev.meetingUrl ?? ev.meeting_url ?? null,
-        attendees: ev.attendees || [],
-        location: ev.location,
-      });
+      const c = await attachMeetingCase(provider, model, ev);
       navigate({ name: 'case', id: c.id });
     } catch (e) {
       setErr(String(e));
@@ -246,7 +236,7 @@ export function CalendarPage({
   const disconnectedCloud = sources.filter(
     (s) =>
       (s.id === 'google' || s.id === 'outlook' || s.id === 'feishu') &&
-      !(s.hasCredentials ?? s.has_credentials) &&
+      !wireBool(s, 'hasCredentials') &&
       !s.connected,
   );
 
@@ -421,10 +411,10 @@ export function CalendarPage({
                   <strong>地点</strong> {selected.location}
                 </p>
               )}
-              {(selected.meetingUrl || selected.meeting_url) && (
+              {wireStr(selected, 'meetingUrl') && (
                 <p>
                   <strong>链接</strong>{' '}
-                  <a href={selected.meetingUrl || selected.meeting_url || '#'} target="_blank" rel="noreferrer">
+                  <a href={wireStr(selected, 'meetingUrl') || '#'} target="_blank" rel="noreferrer">
                     会议
                   </a>
                 </p>

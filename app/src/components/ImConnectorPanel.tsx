@@ -26,6 +26,7 @@ import {
   FEISHU_CUSTOM_BOT_WARNING,
 } from '../lib/imSetupGuide';
 import { openExternalUrl } from '../lib/openExternal';
+import { wireStr } from '../lib/wire';
 import { Btn } from './ui';
 
 export function ImConnectorPanel({
@@ -74,20 +75,11 @@ export function ImConnectorPanel({
       try {
         const d = await imDaemonStatus();
         setDaemonWanted(!!d.wanted);
-        const note =
-          d.runningNote ||
-          d.running_note ||
-          d.lastIngestNote ||
-          d.last_ingest_note ||
-          '';
-        const auto =
-          d.autoLoop ?? d.auto_loop
-            ? ` · 自动循环已开${
-                d.autoTickCount != null || d.auto_tick_count != null
-                  ? `（${d.autoTickCount ?? d.auto_tick_count} ticks）`
-                  : ''
-              }`
-            : '';
+        const note = d.runningNote || d.lastIngestNote || '';
+        const ticks = d.autoTickCount;
+        const auto = d.autoLoop
+          ? ` · 自动循环已开${ticks != null ? `（${ticks} ticks）` : ''}`
+          : '';
         setDaemonNote(note + auto);
       } catch {
         /* daemon optional */
@@ -161,11 +153,11 @@ export function ImConnectorPanel({
 
       {im && (
         <p className="muted small im-auth-hint" style={{ fontWeight: 600, lineHeight: 1.5 }}>
-          {im.authHint || im.auth_hint}
-          {(im.lastIngestNote || im.last_ingest_note) && (
+          {wireStr(im, 'authHint')}
+          {wireStr(im, 'lastIngestNote') && (
             <>
               <br />
-              最近：{im.lastIngestNote || im.last_ingest_note}
+              最近：{wireStr(im, 'lastIngestNote')}
             </>
           )}
         </p>
@@ -204,7 +196,7 @@ export function ImConnectorPanel({
               const d = await imDaemonSet(!daemonWanted);
               setDaemonWanted(!!d.wanted);
               setDaemonNote(
-                d.runningNote || d.running_note || (d.wanted ? '常驻自动接收中' : '已停'),
+                d.runningNote || (d.wanted ? '常驻自动接收中' : '已停'),
               );
               flash(
                 d.wanted

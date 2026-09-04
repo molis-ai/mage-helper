@@ -246,14 +246,11 @@ export interface CalendarEvent {
   title: string;
   start: string;
   end: string;
-  meeting_url?: string | null;
   meetingUrl?: string | null;
   attendees: string[];
   location: string | null;
   sourceId?: string;
-  source_id?: string;
   sourceLabel?: string;
-  source_label?: string;
   description?: string | null;
   allDay?: boolean;
 }
@@ -274,20 +271,14 @@ export interface CalendarSourceStatus {
   label: string;
   enabled: boolean;
   hasCredentials?: boolean;
-  has_credentials?: boolean;
   connected: boolean;
   capabilities: {
     canList?: boolean;
-    can_list?: boolean;
     canCreate?: boolean;
-    can_create?: boolean;
     canUpdate?: boolean;
-    can_update?: boolean;
     canDelete?: boolean;
-    can_delete?: boolean;
   };
   lastError?: string;
-  last_error?: string;
   note: string;
 }
 

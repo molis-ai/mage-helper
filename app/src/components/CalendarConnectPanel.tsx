@@ -16,6 +16,7 @@ import {
   type ClientConnectGuide,
 } from '../lib/calendarConnect';
 import { Btn } from './ui';
+import { wireBool } from '../lib/wire';
 
 /** 设置页：多源日历连接（OAuth 入口 + token 进钥匙串） */
 export function CalendarConnectPanel({ onStatus }: { onStatus?: (msg: string) => void }) {
@@ -159,7 +160,7 @@ export function CalendarConnectPanel({ onStatus }: { onStatus?: (msg: string) =>
           ))}
       </ul>
       {cloud.map((s) => {
-        const has = !!(s.hasCredentials ?? s.has_credentials);
+        const has = wireBool(s, 'hasCredentials');
         const connected = isCloudConnected(s);
         const g = guides[s.id] || clientConnectGuide(s.id);
         return (

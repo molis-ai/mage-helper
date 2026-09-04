@@ -3,6 +3,8 @@
  * 飞书 / Telegram / 转发共用同一模型；UI 只负责渲染与 IPC。
  */
 
+import { wireBool } from './wire';
+
 export type ImAdapterId = 'feishu' | 'telegram' | 'slack' | 'forward';
 
 export type ImSetupStep = {
@@ -320,20 +322,17 @@ export function feishuGuideCoversRequiredTopics(): boolean {
 export type ImStatusLike = {
   enabled?: boolean;
   hasToken?: boolean;
-  has_token?: boolean;
   hasFeishuCreds?: boolean;
-  has_feishu_creds?: boolean;
   hasSlackCreds?: boolean;
-  has_slack_creds?: boolean;
   adapter?: string;
 };
 
 /** 状态徽章文案：未启用 / 已启用无凭证 / 已启用有凭证 */
 export function imStatusBadge(im: ImStatusLike | null | undefined, adapter: ImAdapterId): string {
   if (!im?.enabled) return '未启用 · 默认关闭';
-  const hasFs = !!(im.hasFeishuCreds || im.has_feishu_creds);
-  const hasTok = !!(im.hasToken || im.has_token);
-  const hasSl = !!(im.hasSlackCreds || (im as { has_slack_creds?: boolean }).has_slack_creds);
+  const hasFs = wireBool(im, 'hasFeishuCreds');
+  const hasTok = wireBool(im, 'hasToken');
+  const hasSl = wireBool(im, 'hasSlackCreds');
   if (adapter === 'feishu') {
     return hasFs ? '已启用 · 飞书凭证已存' : '已启用 · 尚未保存 App ID/Secret';
   }

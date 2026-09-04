@@ -1,6 +1,7 @@
 /**
  * 云日历连接文案 / 授权 URL（与后端 oauth_guide 对齐的前端兜底，便于纯函数测）。
  */
+import { wireBool, wireOptBool, wireStr } from './wire';
 
 export type ClientConnectGuide = {
   sourceId: string;
@@ -81,17 +82,18 @@ export function normalizeGuide(g: {
   tokenHint?: string;
   token_hint?: string;
 }): ClientConnectGuide {
-  const sourceId = g.sourceId || g.source_id || '';
+  const sourceId = wireStr(g, 'sourceId');
   const fallback = clientConnectGuide(sourceId);
   return {
     sourceId,
     label: g.label || fallback?.label || sourceId,
-    authUrl: g.authUrl || g.auth_url || fallback?.authUrl || '',
-    authLabel: g.authLabel || g.auth_label || fallback?.authLabel || '打开授权页',
+    authUrl: wireStr(g, 'authUrl') || fallback?.authUrl || '',
+    authLabel: wireStr(g, 'authLabel') || fallback?.authLabel || '打开授权页',
     scopes: g.scopes || fallback?.scopes || '',
     steps: g.steps?.length ? g.steps : fallback?.steps || [],
-    requiresCalendarId: g.requiresCalendarId ?? g.requires_calendar_id ?? fallback?.requiresCalendarId ?? false,
-    tokenHint: g.tokenHint || g.token_hint || fallback?.tokenHint || '粘贴访问令牌',
+    requiresCalendarId:
+      wireOptBool(g, 'requiresCalendarId') ?? fallback?.requiresCalendarId ?? false,
+    tokenHint: wireStr(g, 'tokenHint') || fallback?.tokenHint || '粘贴访问令牌',
   };
 }
 
@@ -100,8 +102,7 @@ export function isCloudConnected(s: {
   id: string;
   connected?: boolean;
   hasCredentials?: boolean;
-  has_credentials?: boolean;
 }): boolean {
   if (s.id === 'local' || s.id === 'fixture') return true;
-  return !!(s.connected && (s.hasCredentials ?? s.has_credentials));
+  return !!(s.connected && wireBool(s, 'hasCredentials'));
 }

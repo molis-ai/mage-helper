@@ -36,9 +36,11 @@ import { BattlefieldPage } from './pages/BattlefieldPage';
 import { MageAvatar } from './components/MageAvatar';
 import { CommandPalette } from './components/CommandPalette';
 import {
+  isSettingsRouteName,
   peopleDetailIdFromRoute,
   routeContentKey,
 } from './lib/routeKeys';
+import { wireBool } from './lib/wire';
 import './App.css';
 
 /** 人事物：事情 / 人物 / 项目 / 战场 */
@@ -235,18 +237,7 @@ function App() {
 
   // 进出设置时刷新 IM 状态（叹号/引导用）— 必须在任何 early return 之前
   useEffect(() => {
-    if (
-      route.name === 'settings' ||
-      route.name === 'settingsModels' ||
-      route.name === 'settingsIm' ||
-      route.name === 'settingsCalendar' ||
-      route.name === 'settingsPrivacy' ||
-      route.name === 'settingsBackup' ||
-      route.name === 'settingsDesktop' ||
-      route.name === 'settingsEgress' ||
-      route.name === 'settingsMore' ||
-      route.name === 'today'
-    ) {
+    if (isSettingsRouteName(route.name) || route.name === 'today') {
       void imStatus()
         .then(setIm)
         .catch(() => {
@@ -282,44 +273,22 @@ function App() {
     if (route.name === 'peopleDetail') return id === 'people';
     if (route.name === 'projectsDetail') return id === 'projects';
     if (route.name === 'ideasDetail') return id === 'ideas';
-    if (
-      route.name === 'settings' ||
-      route.name === 'settingsModels' ||
-      route.name === 'settingsIm' ||
-      route.name === 'settingsCalendar' ||
-      route.name === 'settingsPrivacy' ||
-      route.name === 'settingsBackup' ||
-      route.name === 'settingsDesktop' ||
-      route.name === 'settingsEgress' ||
-      route.name === 'settingsMore'
-    ) {
+    if (isSettingsRouteName(route.name)) {
       return id === 'settings';
     }
     return route.name === id;
   };
 
-  const isSettingsRoute =
-    route.name === 'settings' ||
-    route.name === 'settingsModels' ||
-    route.name === 'settingsIm' ||
-    route.name === 'settingsCalendar' ||
-    route.name === 'settingsPrivacy' ||
-    route.name === 'settingsBackup' ||
-    route.name === 'settingsDesktop' ||
-    route.name === 'settingsEgress' ||
-    route.name === 'settingsMore';
+  const isSettingsRoute = isSettingsRouteName(route.name);
 
   const activePreset = providers.find((p) => p.id === activeProvider);
   const keyReady = activePreset?.has_key ?? false;
   const anyKey = providers.some((p) => p.has_key);
   const imReady = !!(
     im?.enabled &&
-    (im.hasToken ||
-      im.has_token ||
-      im.hasFeishuCreds ||
-      im.has_feishu_creds ||
-      im.hasSlackCreds ||
-      im.has_slack_creds)
+    (wireBool(im, 'hasToken') ||
+      wireBool(im, 'hasFeishuCreds') ||
+      wireBool(im, 'hasSlackCreds'))
   );
   const battlefieldReady = !!(world?.completed || world?.skipped);
   const setupNeedsAttention = !anyKey || !imReady;

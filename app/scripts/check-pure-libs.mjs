@@ -30,9 +30,11 @@ import { speakerParsedTag, speakerLabelZh } from './src/lib/speakerLabel.ts';
 import { formatWaitingAgeLabel, isWaitingStale, waitingAgeHours } from './src/lib/waitingAge.ts';
 import {
   graphStaysOpenAcrossPersonNav,
+  isSettingsRouteName,
   peopleDetailIdFromRoute,
   routeContentKey,
 } from './src/lib/routeKeys.ts';
+import { wireBool, wireOptBool, wireStr } from './src/lib/wire.ts';
 import {
   datetimeLocalToIso,
   formatDatetimeLocal,
@@ -57,6 +59,14 @@ import {
   resolveTodayPrimaryActions,
   TODAY_PRIMARY_MAX,
 } from './src/lib/todayActions.ts';
+import {
+  alignStepLabel,
+  buildAlignPath,
+  firstOpenAlignIndex,
+  requiredAlignRemaining,
+  resolveWorkbenchChapter,
+  workbenchChapter,
+} from './src/lib/workbenchChapter.ts';
 
 // 可抄话与策略不得整段同文
 {
@@ -83,6 +93,106 @@ import {
   assert.equal(analyzeGate({ status: 'need_action', goal: 'x' }), 'auto_advice');
   assert.equal(analyzeGate({ status: 'draft', needsIntent: true, goal: '' }), 'need_intent');
   assert.equal(analyzeGate({ status: 'waiting' }), 'passthrough');
+}
+
+// 工作台章节：对齐 / 可抄 / 跟进
+{
+  assert.equal(workbenchChapter({ status: 'need_intent', goal: '', facts: [] }), 'align');
+  assert.equal(
+    workbenchChapter({
+      status: 'need_action',
+      goal: 'g',
+      advice: { speech: 'hello' },
+    }),
+    'act',
+  );
+  assert.equal(workbenchChapter({ status: 'waiting', advice: { speech: 'x' } }), 'follow');
+  assert.equal(workbenchChapter({ status: 'resolved' }), 'closed');
+  const path = buildAlignPath({
+    status: 'need_intent',
+    goal: '',
+    facts: [{ status: 'missing', text: '周报给谁看' }],
+  });
+  assert.equal(path[0].kind, 'goal');
+  assert.equal(path[1].kind, 'fact');
+  assert.equal(path[path.length - 1].kind, 'note');
+  assert.equal(alignStepLabel(path[0]), '保住什么');
+  assert.equal(alignStepLabel(path[1]), '周报给谁看');
+  // 已有目标时路径仍保留「保住什么」，方便改对齐
+  const withGoal = buildAlignPath({
+    status: 'need_action',
+    goal: '保住周末',
+    facts: [{ status: 'confirmed', text: 'a' }, { status: 'missing', text: '给谁看？' }],
+  });
+  assert.equal(withGoal[0].kind, 'goal');
+  assert.equal(withGoal[1].kind, 'fact');
+  assert.equal(withGoal[2].kind, 'note');
+  assert.equal(
+    requiredAlignRemaining({
+      status: 'need_intent',
+      goal: '',
+      facts: [{ status: 'missing', text: 'x' }],
+    }),
+    2,
+  );
+  assert.equal(
+    requiredAlignRemaining({
+      status: 'need_action',
+      goal: '保住周末',
+      facts: [{ status: 'guessed', text: '可能向上' }],
+    }),
+    0,
+  );
+  const ready = {
+    status: 'need_action',
+    goal: '保住周末',
+    facts: [{ status: 'confirmed', text: 'a' }],
+  };
+  assert.equal(firstOpenAlignIndex(ready, buildAlignPath(ready)), 1);
+  // 有旧话术但事实又变 missing：拉回对齐，不停留可抄
+  assert.equal(
+    resolveWorkbenchChapter(
+      {
+        status: 'need_action',
+        goal: 'g',
+        facts: [{ status: 'missing', text: 'x' }],
+        advice: { speech: '旧句' },
+      },
+      'act',
+    ),
+    'align',
+  );
+  assert.equal(
+    resolveWorkbenchChapter({ status: 'waiting', advice: { speech: 'x' } }, 'act'),
+    'act',
+  );
+  assert.equal(resolveWorkbenchChapter({ status: 'resolved' }, 'align'), 'closed');
+  // 走完一盘：对齐 → 可抄 → 跟进 → 收口
+  {
+    let walk = {
+      status: 'need_intent',
+      goal: '',
+      facts: [{ status: 'missing', text: '给谁看' }],
+      advice: { speech: '' },
+    };
+    assert.equal(resolveWorkbenchChapter(walk, null), 'align');
+    assert.equal(firstOpenAlignIndex(walk, buildAlignPath(walk)), 0);
+    walk = { ...walk, goal: '保住周末', status: 'need_input' };
+    assert.equal(firstOpenAlignIndex(walk, buildAlignPath(walk)), 1);
+    walk = {
+      ...walk,
+      facts: [{ status: 'confirmed', text: '向上' }],
+      status: 'need_action',
+    };
+    assert.equal(requiredAlignRemaining(walk), 0);
+    assert.equal(resolveWorkbenchChapter(walk, 'align'), 'align');
+    walk = { ...walk, advice: { speech: '刘总，三句话今晚给' } };
+    assert.equal(resolveWorkbenchChapter(walk, null), 'act');
+    walk = { ...walk, status: 'waiting' };
+    assert.equal(resolveWorkbenchChapter(walk, null), 'follow');
+    walk = { ...walk, status: 'resolved' };
+    assert.equal(resolveWorkbenchChapter(walk, 'act'), 'closed');
+  }
 }
 
 // 沉淀：空壳检测 + 勾选过滤
@@ -203,6 +313,14 @@ assert.equal(
 );
 // 旧错误 key 形态不得再出现（含 person id 会 remount）
 assert.equal(routeContentKey({ name: 'peopleDetail', id: 'p1' }).includes('p1'), false);
+assert.equal(isSettingsRouteName('settingsIm'), true);
+assert.equal(isSettingsRouteName('today'), false);
+assert.equal(wireStr({ sourceId: 'google', source_id: 'x' }, 'sourceId'), 'google');
+assert.equal(wireStr({ source_id: 'outlook' }, 'sourceId'), 'outlook');
+assert.equal(wireBool({ hasCredentials: true }, 'hasCredentials'), true);
+assert.equal(wireBool({ has_credentials: true }, 'hasCredentials'), true);
+assert.equal(wireOptBool({ requiresCalendarId: false }, 'requiresCalendarId'), false);
+assert.equal(wireOptBool({}, 'requiresCalendarId'), undefined);
 
 assert.equal(speakerParsedTag('me'), 'speaker:me');
 assert.equal(speakerParsedTag('对方'), 'speaker:other');

@@ -597,6 +597,11 @@ pub fn add_material(case: &mut Case, material: Material, now: &str) {
     case.updated_at = now.to_string();
 }
 
+pub fn replace_materials(case: &mut Case, materials: Vec<Material>, now: &str) {
+    case.materials = materials;
+    case.updated_at = now.to_string();
+}
+
 /// Group cases for /cases list page.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -1337,5 +1342,38 @@ mod tests {
             "t2",
         );
         assert_eq!(c.status, CaseStatus::NeedAction);
+    }
+
+    #[test]
+    fn replace_materials_overwrites_list() {
+        let mut c = new_draft("c1", "x", "t0");
+        add_material(
+            &mut c,
+            Material {
+                id: "m1".into(),
+                kind: "chat".into(),
+                raw: "旧".into(),
+                parsed: None,
+                local_only: true,
+            },
+            "t1",
+        );
+        assert_eq!(c.materials.len(), 1);
+        replace_materials(
+            &mut c,
+            vec![Material {
+                id: "m2".into(),
+                kind: "chat".into(),
+                raw: "新".into(),
+                parsed: Some("speaker:me".into()),
+                local_only: true,
+            }],
+            "t2",
+        );
+        assert_eq!(c.materials.len(), 1);
+        assert_eq!(c.materials[0].id, "m2");
+        assert_eq!(c.materials[0].raw, "新");
+        replace_materials(&mut c, vec![], "t3");
+        assert!(c.materials.is_empty());
     }
 }

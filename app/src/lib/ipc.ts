@@ -63,19 +63,23 @@ export const calendarListRange = (
 export const calendarSourceStatus = () =>
   invoke<CalendarSourceStatus[]>('calendar_source_status');
 
+function calendarEventPayload(event: CalendarEventInput) {
+  return {
+    title: event.title,
+    start: event.start,
+    end: event.end,
+    location: event.location ?? null,
+    meetingUrl: event.meetingUrl ?? null,
+    attendees: event.attendees ?? [],
+    description: event.description ?? null,
+    allDay: event.allDay ?? false,
+  };
+}
+
 export const calendarCreateEvent = (sourceId: string, event: CalendarEventInput) =>
   invoke<CalendarEvent>('calendar_create_event', {
     sourceId,
-    event: {
-      title: event.title,
-      start: event.start,
-      end: event.end,
-      location: event.location ?? null,
-      meetingUrl: event.meetingUrl ?? null,
-      attendees: event.attendees ?? [],
-      description: event.description ?? null,
-      allDay: event.allDay ?? false,
-    },
+    event: calendarEventPayload(event),
   });
 
 export const calendarUpdateEvent = (
@@ -86,16 +90,7 @@ export const calendarUpdateEvent = (
   invoke<CalendarEvent>('calendar_update_event', {
     eventId,
     sourceId: sourceId ?? null,
-    event: {
-      title: event.title,
-      start: event.start,
-      end: event.end,
-      location: event.location ?? null,
-      meetingUrl: event.meetingUrl ?? null,
-      attendees: event.attendees ?? [],
-      description: event.description ?? null,
-      allDay: event.allDay ?? false,
-    },
+    event: calendarEventPayload(event),
   });
 
 export const calendarDeleteEvent = (eventId: string, sourceId?: string | null) =>
@@ -123,18 +118,13 @@ export const calendarProbeSource = (sourceId: string) =>
 
 export type CalendarConnectGuide = {
   sourceId?: string;
-  source_id?: string;
   label: string;
   authUrl?: string;
-  auth_url?: string;
   authLabel?: string;
-  auth_label?: string;
   scopes: string;
   steps: string[];
   requiresCalendarId?: boolean;
-  requires_calendar_id?: boolean;
   tokenHint?: string;
-  token_hint?: string;
 };
 
 export const calendarConnectGuides = () =>
@@ -183,6 +173,9 @@ export const updateCaseFacts = (caseId: string, facts: Fact[]) =>
 
 export const addCaseMaterial = (caseId: string, material: Material) =>
   invoke<Case>('add_case_material', { caseId, material });
+
+export const updateCaseMaterials = (caseId: string, materials: Material[]) =>
+  invoke<Case>('update_case_materials', { caseId, case_id: caseId, materials });
 
 export const listEgressAudits = (limit?: number) =>
   invoke<EgressAuditEntry[]>('list_egress_audits', { limit: limit ?? 40 });
@@ -234,14 +227,10 @@ export const buildShareH5Link = (shareId: string) =>
 export type ImDaemonStatus = {
   wanted: boolean;
   autoLoop?: boolean;
-  auto_loop?: boolean;
   autoTickCount?: number;
-  auto_tick_count?: number;
   runningNote?: string;
-  running_note?: string;
   adapter: string;
   lastIngestNote?: string;
-  last_ingest_note?: string;
 };
 
 export const imDaemonSet = (wanted: boolean) =>
@@ -483,21 +472,13 @@ export interface ImStatus {
   enabled: boolean;
   adapter: string;
   hasToken?: boolean;
-  has_token?: boolean;
   hasFeishuCreds?: boolean;
-  has_feishu_creds?: boolean;
   hasSlackCreds?: boolean;
-  has_slack_creds?: boolean;
   lastUpdateId?: number;
-  last_update_id?: number;
   lastIngestNote?: string;
-  last_ingest_note?: string;
   authHint?: string;
-  auth_hint?: string;
   feishuSetupHint?: string;
-  feishu_setup_hint?: string;
   slackSetupHint?: string;
-  slack_setup_hint?: string;
 }
 
 export interface ImSettings {
@@ -659,15 +640,10 @@ export const exportAppData = () => invoke<string>('export_app_data');
 
 export type DesktopShellStatus = {
   trayShipped?: boolean;
-  tray_shipped?: boolean;
   trayNote?: string;
-  tray_note?: string;
   autostartSupported?: boolean;
-  autostart_supported?: boolean;
   autostartEnabled?: boolean | null;
-  autostart_enabled?: boolean | null;
   autostartNote?: string;
-  autostart_note?: string;
 };
 
 export const desktopShellStatus = () => invoke<DesktopShellStatus>('desktop_shell_status');

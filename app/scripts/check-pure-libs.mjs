@@ -46,7 +46,12 @@ import {
   normalizeGuide,
 } from './src/lib/calendarConnect.ts';
 import { pipelineNoteForUi, pipelineNoteIsLocalFallback } from './src/lib/pipelineNoteUi.ts';
-import { analyzeGate, canAutoGenerateAdvice, needsUserConfirm } from './src/lib/caseStatus.ts';
+import {
+  analyzeGate,
+  canAutoGenerateAdvice,
+  needsUserConfirm,
+  shouldAutoGenerateAdvice,
+} from './src/lib/caseStatus.ts';
 import { judgeForUi, speechForUi, strategyForUi } from './src/lib/adviceUi.ts';
 import {
   filterEnrichForApply,
@@ -93,6 +98,46 @@ import {
   assert.equal(analyzeGate({ status: 'need_action', goal: 'x' }), 'auto_advice');
   assert.equal(analyzeGate({ status: 'draft', needsIntent: true, goal: '' }), 'need_intent');
   assert.equal(analyzeGate({ status: 'waiting' }), 'passthrough');
+  assert.equal(
+    analyzeGate({
+      status: 'need_action',
+      goal: 'x',
+      facts: [{ status: 'missing', text: '给谁看' }],
+    }),
+    'need_input',
+  );
+  assert.equal(
+    analyzeGate({
+      status: 'need_action',
+      goal: 'x',
+      facts: [{ status: 'unknown', text: '给谁看' }],
+    }),
+    'need_input',
+  );
+  assert.equal(
+    shouldAutoGenerateAdvice({
+      status: 'need_action',
+      goal: 'x',
+      facts: [{ status: 'confirmed', text: 'a' }],
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAutoGenerateAdvice({
+      status: 'need_action',
+      goal: 'x',
+      facts: [{ status: 'todo', text: 'a' }],
+    }),
+    false,
+  );
+  // waiting 即使有 missing 也不改闸门，跟进贴回复
+  assert.equal(
+    analyzeGate({
+      status: 'waiting',
+      facts: [{ status: 'missing', text: 'x' }],
+    }),
+    'passthrough',
+  );
 }
 
 // 工作台章节：对齐 / 可抄 / 跟进
@@ -142,6 +187,14 @@ import {
       facts: [{ status: 'guessed', text: '可能向上' }],
     }),
     0,
+  );
+  assert.equal(
+    requiredAlignRemaining({
+      status: 'need_action',
+      goal: '保住周末',
+      facts: [{ status: 'unknown', text: '给谁看' }],
+    }),
+    1,
   );
   const ready = {
     status: 'need_action',

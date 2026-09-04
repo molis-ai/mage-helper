@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   abandonCase,
   addCaseMaterial,
@@ -32,7 +32,7 @@ import {
 import type { Case, EntityEnrichment, Fact, Material, Route } from '../lib/types';
 import { busyStageLabel, type WorkbenchStage } from '../lib/busyStage';
 import { judgeForUi, speechForUi } from '../lib/adviceUi';
-import { canAutoGenerateAdvice } from '../lib/caseStatus';
+import { shouldAutoGenerateAdvice } from '../lib/caseStatus';
 import { filterEnrichForApply } from '../lib/enrichUi';
 import { pipelineNoteForUi, pipelineNoteIsLocalFallback } from '../lib/pipelineNoteUi';
 import { MageAvatar } from '../components/MageAvatar';
@@ -74,7 +74,10 @@ export function CaseWorkbench({
   const [err, setErr] = useState<string | null>(null);
   const [stage, setStage] = useState<WorkbenchStage>('idle');
   const busy = stage !== 'idle';
+  const busyRef = useRef(false);
   const runStage = async (s: WorkbenchStage, fn: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setErr(null);
     setStage(s);
     try {
@@ -83,6 +86,7 @@ export function CaseWorkbench({
       setErr(String(e));
       throw e;
     } finally {
+      busyRef.current = false;
       setStage('idle');
     }
   };
@@ -115,9 +119,11 @@ export function CaseWorkbench({
   const [talk, setTalk] = useState<TalkTurn[]>([]);
   const [chapterOverride, setChapterOverride] = useState<WorkbenchChapter | null>(null);
 
+  const flashTimer = useRef<number | null>(null);
   const flash = (msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast(null), 1600);
+    if (flashTimer.current) window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setToast(null), 1600);
   };
 
   const refreshAssets = async () => {
@@ -158,40 +164,47 @@ export function CaseWorkbench({
     }
   };
 
-  const load = async () => {
+  const load = async (cancelled: () => boolean) => {
+    busyRef.current = true;
     setStage('loading');
     setErr(null);
     try {
       const caseObj = await getCase(id);
+      if (cancelled()) return;
       setC(caseObj);
       setGoalDraft(caseObj.goal || '');
       setSpeechDraft(caseObj.advice?.speech || '');
       setUserNotesDraft(caseObj.userNotes || '');
-      if (
-        caseObj.status === 'need_action' &&
-        !caseObj.advice?.speech &&
-        caseObj.goal &&
-        requiredAlignRemaining(caseObj) === 0
-      ) {
+      if (shouldAutoGenerateAdvice(caseObj) && !(caseObj.advice?.speech || '').trim()) {
         setStage('advice');
         try {
           const next = await generateAdvice(id, caseObj.goal, provider, model);
+          if (cancelled()) return;
           setC(next);
           setSpeechDraft(next.advice?.speech || '');
         } catch (e) {
-          setErr(String(e));
+          if (!cancelled()) setErr(String(e));
         }
       }
-      await refreshAssets();
+      if (!cancelled()) await refreshAssets();
     } catch (e) {
-      setErr(String(e));
+      if (!cancelled()) setErr(String(e));
     } finally {
-      setStage('idle');
+      if (!cancelled()) {
+        busyRef.current = false;
+        setStage('idle');
+      }
     }
   };
 
+  const loadGen = useRef(0);
   useEffect(() => {
-    load();
+    const gen = ++loadGen.current;
+    void load(() => loadGen.current !== gen);
+    return () => {
+      loadGen.current += 1;
+      if (flashTimer.current) window.clearTimeout(flashTimer.current);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -312,6 +325,11 @@ export function CaseWorkbench({
         const next = await generateAdvice(id, c.goal || goalDraft, provider, model);
         setC(next);
         setSpeechDraft(next.advice?.speech || '');
+        if (!(next.advice?.speech || '').trim()) {
+          setChapterOverride('align');
+          setErr('话术没出来。再点一次出话术，或回去补一句。');
+          return;
+        }
         setChapterOverride(null);
         flash('话术草稿好了，先改到你敢发');
       });
@@ -363,6 +381,10 @@ export function CaseWorkbench({
   };
 
   const sent = async () => {
+    if (!speechForUi(c.advice).trim()) {
+      setErr('还没有可发的话术，先改到你敢发。');
+      return;
+    }
     try {
       await runStage('other', async () => {
         setC(await markCaseSent(id));
@@ -394,7 +416,7 @@ export function CaseWorkbench({
 
   const onTalk = async () => {
     const q = askQ.trim();
-    if (!q) return;
+    if (!q || busyRef.current) return;
     setAskQ('');
     if (chapter === 'align') {
       const step = currentAlign;
@@ -427,13 +449,15 @@ export function CaseWorkbench({
   };
 
   const reanalyze = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setErr(null);
     setStage('analyze');
     setAlignJump(null);
     setTalk([]);
     try {
       let next = await analyzeCase(id, provider, model);
-      if (canAutoGenerateAdvice(next.status)) {
+      if (shouldAutoGenerateAdvice(next)) {
         setStage('advice');
         next = await generateAdvice(id, next.goal || null, provider, model);
       }
@@ -444,6 +468,7 @@ export function CaseWorkbench({
     } catch (e) {
       setErr(String(e));
     } finally {
+      busyRef.current = false;
       setStage('idle');
     }
   };
@@ -636,7 +661,7 @@ export function CaseWorkbench({
               >
                 更多
               </button>
-              <div className="more-menu">
+              <div className="more-menu" onClick={(e) => e.stopPropagation()}>
                 <button type="button" disabled={busy} onClick={() => { setMoreOpen(false); void reanalyze(); }}>
                   重拆局
                 </button>

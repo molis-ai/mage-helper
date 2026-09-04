@@ -1,6 +1,6 @@
 # 事情工作台：章节动线
 
-> 状态：已落地，`npm run verify` 通过；待真窗口走一遍主路径  
+> 状态：已落地并加固闸门，`npm run verify` 通过；待真窗口走一遍主路径  
 > 完成等级：功能可用  
 > 上游：`design/hifi/workbench-flow.html` 已对齐的交互
 
@@ -29,3 +29,13 @@
 - `waiting` 后底栏才贴回复；跟进时回看可抄不丢掉贴回复。  
 - 对齐时顶栏不堆分享/结束；这些进「更多」或收口后出现。  
 - `npm run verify` 通过；纯函数覆盖章节判定与对齐路径。
+
+## 端到端加固（对照代码）
+
+不改桌宠主路径形态：桌宠缺事实仍走它已有的「补充」分支。
+
+- `analyzeGate` 看到 missing/unknown/todo 事实时视为待确认，救个急/重拆局不得因此自动出方案。  
+- `set_goal` 在仍有 missing 事实时进入 `need_input`，不跳到 `need_action`。  
+- `mark_sent` 要求话术非空。  
+- 事实状态归一：`unknown`/`todo`/`pending` → missing。  
+- 工作台：进行中操作加锁；切走事情取消过期加载；右侧证据本地合并后再写，避免连点互相覆盖。

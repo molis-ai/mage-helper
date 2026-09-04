@@ -651,7 +651,14 @@ pub async fn analyze_case(
         };
 
     case.title = analysis.title;
-    case.facts = analysis.facts;
+    case.facts = analysis
+        .facts
+        .into_iter()
+        .map(|mut f| {
+            f.status = crate::domain::normalize_fact_status(&f.status);
+            f
+        })
+        .collect();
     case.needs_intent = analysis.needs_intent;
     case.intent_options = analysis.intent_options;
     if !analysis.draft_goal.is_empty() {
@@ -659,7 +666,7 @@ pub async fn analyze_case(
     }
     case.status = if analysis.needs_intent && case.goal.is_empty() {
         CaseStatus::NeedIntent
-    } else if case.facts.iter().any(|f| f.status == "missing") {
+    } else if case.facts.iter().any(|f| crate::domain::fact_is_missing(&f.status)) {
         CaseStatus::NeedInput
     } else {
         CaseStatus::NeedAction

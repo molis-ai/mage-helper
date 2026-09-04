@@ -28,11 +28,17 @@ export function needsGoalStep(c: CaseLike): boolean {
   return !goal || Boolean(c.needsIntent) || c.status === 'need_intent';
 }
 
+/** 会挡住出话术的事实状态（含模型偶发的 unknown/todo） */
+export function isBlockingFactStatus(status: string | null | undefined): boolean {
+  const s = (status || '').trim().toLowerCase();
+  return s === 'missing' || s === 'unknown' || s === 'todo' || s === 'pending';
+}
+
 export function missingFactIndexes(
   facts: { status: string }[] | null | undefined,
 ): number[] {
   return (facts || [])
-    .map((f, i) => (f.status === 'missing' ? i : -1))
+    .map((f, i) => (isBlockingFactStatus(f.status) ? i : -1))
     .filter((i) => i >= 0);
 }
 
@@ -124,13 +130,13 @@ export function firstOpenAlignIndex(c: CaseLike, steps: AlignStep[]): number {
 }
 
 export function factStatusLabel(status: string): string {
-  if (status === 'confirmed') return '已确认';
-  if (status === 'missing') return '待确认';
+  if (status === 'confirmed' || status === 'ok') return '已确认';
+  if (isBlockingFactStatus(status)) return '待确认';
   return '推测';
 }
 
 export function factStatusTone(status: string): 'confirmed' | 'missing' | 'guessed' {
-  if (status === 'confirmed') return 'confirmed';
-  if (status === 'missing') return 'missing';
+  if (status === 'confirmed' || status === 'ok') return 'confirmed';
+  if (isBlockingFactStatus(status)) return 'missing';
   return 'guessed';
 }

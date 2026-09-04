@@ -445,6 +445,13 @@ pub fn mark_sent(case: &mut Case, now: &str) -> Result<(), TransitionError> {
             reason: "mark_sent requires need_action",
         });
     }
+    if case.advice.speech.trim().is_empty() {
+        return Err(TransitionError::Invalid {
+            from: case.status,
+            to: CaseStatus::Waiting,
+            reason: "mark_sent requires speech",
+        });
+    }
     transition(case, CaseStatus::Waiting, now)
 }
 
@@ -526,12 +533,29 @@ pub fn abandon_case(case: &mut Case, now: &str) -> Result<(), TransitionError> {
     Ok(())
 }
 
+/// 事实状态归一：模型偶发 unknown/todo 与前端待确认同义。
+pub fn normalize_fact_status(status: &str) -> String {
+    match status.trim().to_ascii_lowercase().as_str() {
+        "confirmed" | "ok" => "confirmed".into(),
+        "missing" | "unknown" | "todo" | "pending" => "missing".into(),
+        _ => "guessed".into(),
+    }
+}
+
+pub fn fact_is_missing(status: &str) -> bool {
+    normalize_fact_status(status) == "missing"
+}
+
 /// User edits goal without wiping advice history; may mark need re-advice via flag in caller.
 pub fn set_goal(case: &mut Case, goal: &str, now: &str) {
     case.goal = goal.trim().to_string();
     case.needs_intent = false;
     if case.status == CaseStatus::NeedIntent {
-        case.status = CaseStatus::NeedAction;
+        case.status = if case.facts.iter().any(|f| fact_is_missing(&f.status)) {
+            CaseStatus::NeedInput
+        } else {
+            CaseStatus::NeedAction
+        };
     }
     case.updated_at = now.to_string();
 }
@@ -577,8 +601,14 @@ pub fn restore_speech_from_history(case: &mut Case, history_index: usize, now: &
 
 /// Update facts; if any missing remain → need_input, else can go need_action/need_intent.
 pub fn apply_fact_updates(case: &mut Case, facts: Vec<Fact>, now: &str) {
-    case.facts = facts;
-    let has_missing = case.facts.iter().any(|f| f.status == "missing");
+    case.facts = facts
+        .into_iter()
+        .map(|mut f| {
+            f.status = normalize_fact_status(&f.status);
+            f
+        })
+        .collect();
+    let has_missing = case.facts.iter().any(|f| fact_is_missing(&f.status));
     if has_missing {
         case.status = CaseStatus::NeedInput;
     } else if case.needs_intent && case.goal.is_empty() {
@@ -1025,6 +1055,38 @@ mod tests {
     }
 
     #[test]
+    fn mark_sent_without_speech_fails() {
+        let mut c = new_draft("c1", "x", "t0");
+        c.status = CaseStatus::NeedAction;
+        assert!(mark_sent(&mut c, "t1").is_err());
+        c.advice.speech = "今晚给三句话".into();
+        mark_sent(&mut c, "t2").unwrap();
+        assert_eq!(c.status, CaseStatus::Waiting);
+    }
+
+    #[test]
+    fn set_goal_keeps_need_input_when_facts_missing() {
+        let mut c = new_draft("c1", "x", "t0");
+        c.status = CaseStatus::NeedIntent;
+        c.facts = vec![Fact {
+            status: "unknown".into(),
+            text: "给谁看".into(),
+            options: vec![],
+        }];
+        set_goal(&mut c, "保住周末", "t1");
+        assert_eq!(c.goal, "保住周末");
+        assert_eq!(c.status, CaseStatus::NeedInput);
+        assert!(!c.needs_intent);
+    }
+
+    #[test]
+    fn normalize_fact_status_maps_aliases() {
+        assert_eq!(normalize_fact_status("TODO"), "missing");
+        assert_eq!(normalize_fact_status("ok"), "confirmed");
+        assert_eq!(normalize_fact_status("maybe"), "guessed");
+    }
+
+    #[test]
     fn resolve_sets_candidates_without_person_ids() {
         let mut c = new_draft("c1", "跟小王对齐需求", "t0");
         c.status = CaseStatus::NeedAction;
@@ -1342,6 +1404,17 @@ mod tests {
             "t2",
         );
         assert_eq!(c.status, CaseStatus::NeedAction);
+        apply_fact_updates(
+            &mut c,
+            vec![Fact {
+                status: "todo".into(),
+                text: "还不清楚".into(),
+                options: vec![],
+            }],
+            "t3",
+        );
+        assert_eq!(c.facts[0].status, "missing");
+        assert_eq!(c.status, CaseStatus::NeedInput);
     }
 
     #[test]

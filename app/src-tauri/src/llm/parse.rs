@@ -91,7 +91,9 @@ pub fn parse_analysis_json(raw: &str) -> Result<AnalysisResult, String> {
         .into_iter()
         .filter_map(|f| {
             let text = f.text.filter(|s| !s.trim().is_empty())?;
-            let status = f.status.unwrap_or_else(|| "guessed".into());
+            let status = crate::domain::normalize_fact_status(
+                &f.status.unwrap_or_else(|| "guessed".into()),
+            );
             let options = f
                 .options
                 .unwrap_or_default()

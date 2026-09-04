@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Fact, Material } from '../../lib/types';
 import { Btn } from '../../components/ui';
 import { MageAvatar } from '../../components/MageAvatar';
@@ -46,10 +46,26 @@ export function CaseEvidenceSide({
   const [matDraft, setMatDraft] = useState('');
   const [addingFact, setAddingFact] = useState(false);
   const [newFact, setNewFact] = useState('');
+  const [localFacts, setLocalFacts] = useState(facts);
+  const [localMats, setLocalMats] = useState(materials);
+
+  useEffect(() => {
+    if (editingFact === null && !addingFact) setLocalFacts(facts);
+  }, [facts, editingFact, addingFact]);
+
+  useEffect(() => {
+    if (editingMat === null) setLocalMats(materials);
+  }, [materials, editingMat]);
 
   const patchFact = (i: number, next: Fact) => {
-    const list = facts.map((f, idx) => (idx === i ? next : f));
+    const list = localFacts.map((f, idx) => (idx === i ? next : f));
+    setLocalFacts(list);
     onSaveFacts(list);
+  };
+
+  const patchMats = (list: Material[]) => {
+    setLocalMats(list);
+    onSaveMaterials(list);
   };
 
   return (
@@ -62,8 +78,8 @@ export function CaseEvidenceSide({
 
       <h3>材料</h3>
       <p className="side-hint">点文字改，点标签换状态。不一定要跟马哥说。</p>
-      {materials.length === 0 && <div className="side-card muted">还没有材料。下方可补。</div>}
-      {materials.map((m) => (
+      {localMats.length === 0 && <div className="side-card muted">还没有材料。下方可补。</div>}
+      {localMats.map((m) => (
         <div key={m.id} className="side-card ev-card" data-testid="material-item">
           <span className="pill">
             {speakerLabelZh(m.parsed) !== '材料' ? speakerLabelZh(m.parsed) : m.kind}
@@ -76,9 +92,8 @@ export function CaseEvidenceSide({
               onBlur={() => {
                 const t = matDraft.trim();
                 setEditingMat(null);
-                if (t && t !== m.raw) {
-                  onSaveMaterials(materials.map((x) => (x.id === m.id ? { ...x, raw: t } : x)));
-                }
+                if (busy || !t || t === m.raw) return;
+                patchMats(localMats.map((x) => (x.id === m.id ? { ...x, raw: t } : x)));
               }}
               autoFocus
             />
@@ -108,7 +123,7 @@ export function CaseEvidenceSide({
               </button>
               <button
                 type="button"
-                onClick={() => onSaveMaterials(materials.filter((x) => x.id !== m.id))}
+                onClick={() => patchMats(localMats.filter((x) => x.id !== m.id))}
               >
                 删掉
               </button>
@@ -148,8 +163,8 @@ export function CaseEvidenceSide({
       )}
 
       <h3>判断依据</h3>
-      {facts.length === 0 && <div className="side-card muted">暂无事实条</div>}
-      {facts.map((f, i) => (
+      {localFacts.length === 0 && <div className="side-card muted">暂无事实条</div>}
+      {localFacts.map((f, i) => (
         <div key={`${i}-${f.text.slice(0, 12)}`} className="side-card ev-card">
           <span className={`fact-status ${factStatusTone(f.status)}`}>{factStatusLabel(f.status)}</span>
           {editingFact === i ? (
@@ -160,7 +175,8 @@ export function CaseEvidenceSide({
               onBlur={() => {
                 const t = factDraft.trim();
                 setEditingFact(null);
-                if (t && t !== f.text) patchFact(i, { ...f, text: t });
+                if (busy || !t || t === f.text) return;
+                patchFact(i, { ...f, text: t });
               }}
               autoFocus
             />
@@ -200,7 +216,11 @@ export function CaseEvidenceSide({
               </button>
               <button
                 type="button"
-                onClick={() => onSaveFacts(facts.filter((_, idx) => idx !== i))}
+                onClick={() => {
+                  const list = localFacts.filter((_, idx) => idx !== i);
+                  setLocalFacts(list);
+                  onSaveFacts(list);
+                }}
               >
                 不是这条
               </button>
@@ -225,7 +245,9 @@ export function CaseEvidenceSide({
                 onClick={() => {
                   const t = newFact.trim();
                   if (!t) return;
-                  onSaveFacts([...facts, { status: 'confirmed', text: t, options: [] }]);
+                  const list = [...localFacts, { status: 'confirmed', text: t, options: [] }];
+                  setLocalFacts(list);
+                  onSaveFacts(list);
                   setNewFact('');
                   setAddingFact(false);
                 }}

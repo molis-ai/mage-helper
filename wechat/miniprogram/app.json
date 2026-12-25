@@ -1,0 +1,45 @@
+{
+  "pages": [
+    "pages/desk/index",
+    "pages/things/index",
+    "pages/ideas/index",
+    "pages/detail/index",
+    "pages/profile/index",
+    "pages/chat-import/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "马哥的馊主意",
+    "navigationBarBackgroundColor": "#fff8ec",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#fff8ec"
+  },
+  "tabBar": {
+    "color": "#73675c",
+    "selectedColor": "#20170f",
+    "backgroundColor": "#fffdf8",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/desk/index",
+        "text": "救个急",
+        "iconPath": "assets/tabs/desk.png",
+        "selectedIconPath": "assets/tabs/desk-active.png"
+      },
+      {
+        "pagePath": "pages/things/index",
+        "text": "我的事情",
+        "iconPath": "assets/tabs/things.png",
+        "selectedIconPath": "assets/tabs/things-active.png"
+      },
+      {
+        "pagePath": "pages/ideas/index",
+        "text": "主意库",
+        "iconPath": "assets/tabs/ideas.png",
+        "selectedIconPath": "assets/tabs/ideas-active.png"
+      }
+    ]
+  },
+  "lazyCodeLoading": "requiredComponents",
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

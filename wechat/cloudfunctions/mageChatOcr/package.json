@@ -1,0 +1,16 @@
+{
+  "name": "mage-chat-ocr",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "dependencies": {
+    "@cloudbase/node-sdk": "4.2.3",
+    "@gutenye/ocr-models": "1.4.2",
+    "jpeg-js": "0.4.4",
+    "onnxruntime-web": "1.20.1",
+    "pngjs": "7.0.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

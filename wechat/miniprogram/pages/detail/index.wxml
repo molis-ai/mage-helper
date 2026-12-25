@@ -1,0 +1,428 @@
+<view class="screen">
+  <view wx:if="{{busy && !closing}}" class="busy-bar">
+    <image src="/assets/mage.jpg" mode="aspectFill" class="avatar-sm"/>
+    <text class="grow">马哥正在想办法，请稍候…</text>
+  </view>
+
+  <view wx:if="{{error}}" class="alert gap-sm">
+    <text>{{error}} </text>
+    <text class="link" bindtap="reload">重新读取</text>
+  </view>
+
+  <block wx:if="{{item}}">
+    <view class="row">
+      <text class="tag {{item.status}}">{{item.label}}</text>
+      <text class="hint">{{cloud ? '' : '离线体验 · '}}{{item.date}}</text>
+    </view>
+
+    <view class="page-title copy gap-sm">{{item.title}}</view>
+
+    <view wx:if="{{item.person || item.project || item.idea}}" class="row-start gap-xs">
+      <text wx:if="{{item.person}}" class="meta-pill">人 · {{item.person}}</text>
+      <text wx:if="{{item.project}}" class="meta-pill">项 · {{item.project}}</text>
+      <text wx:if="{{item.idea}}" class="meta-pill accent">参考 · {{item.idea}}</text>
+    </view>
+
+    <!-- 三章进度指示器 -->
+    <view class="stepper">
+      <view class="step-node {{item.status === 'draft' ? 'now' : 'done'}}">
+        <text class="step-dot">{{item.status === 'draft' ? '1' : '✓'}}</text>
+        <text>定目标</text>
+      </view>
+      <view class="step-line {{item.status !== 'draft' ? 'done' : ''}}"></view>
+      <view class="step-node {{item.status === 'active' ? 'now' : (item.status === 'waiting' || item.status === 'closed' ? 'done' : '')}}">
+        <text class="step-dot">{{item.status === 'waiting' || item.status === 'closed' ? '✓' : '2'}}</text>
+        <text>抄话</text>
+      </view>
+      <view class="step-line {{item.status === 'waiting' || item.status === 'closed' ? 'done' : ''}}"></view>
+      <view class="step-node {{item.status === 'waiting' ? 'now' : (item.status === 'closed' ? 'done' : '')}}">
+        <text class="step-dot">{{item.status === 'closed' ? '✓' : '3'}}</text>
+        <text>{{item.status === 'closed' ? '已结案' : '跟进'}}</text>
+      </view>
+    </view>
+
+    <!-- 阶段 1：待确认（选项优先的对齐工作台） -->
+    <block wx:if="{{item.status === 'draft'}}">
+      <view class="mage-bubble">
+        <image src="/assets/mage.jpg" mode="aspectFill" class="avatar-sm"/>
+        <view class="bubble-body warm">先别急着抄。把事实和你想保住的目标对齐了，后面的话术才不会给反。</view>
+      </view>
+
+      <view class="board">
+        <view class="row">
+          <text class="headline">先把事实和猜测分开</text>
+          <text class="sticker soft">步骤 1/3</text>
+        </view>
+        <view class="judge-box copy">{{item.input}}</view>
+
+        <view class="label">
+          <view class="row-start">
+            <text>你能确认的事实</text>
+            <text class="label-req" style="margin-left: 10rpx;">必填</text>
+          </view>
+          <text class="link" bindtap="fillFactsFromInput">带入原话</text>
+        </view>
+        <textarea
+          class="field short"
+          maxlength="1000"
+          data-key="facts"
+          value="{{facts}}"
+          disabled="{{busy}}"
+          bindinput="field"
+          placeholder="只记发生过的事，别替对方猜动机"
+        />
+
+        <view class="label">
+          <text>还有什么待核实</text>
+          <text class="label-opt">选填</text>
+        </view>
+        <input
+          class="field"
+          maxlength="500"
+          data-key="unknown"
+          value="{{unknown}}"
+          disabled="{{busy}}"
+          bindinput="field"
+          placeholder="有哪些信息还需要向对方确认？"
+        />
+
+        <view class="label">
+          <text>这次你最想保住什么？</text>
+          <text class="label-req">必填</text>
+        </view>
+        <view class="chip-row">
+          <button
+            wx:for="{{goalOptions}}"
+            wx:key="*this"
+            class="chip mini {{goal === item ? 'active' : ''}}"
+            data-value="{{item}}"
+            bindtap="pickGoal"
+            disabled="{{busy}}"
+          >{{item}}</button>
+        </view>
+        <textarea
+          class="field short"
+          maxlength="300"
+          data-key="goal"
+          value="{{goal}}"
+          disabled="{{busy}}"
+          bindinput="field"
+          placeholder="点上面快捷方向，或直接写一句你的底线"
+        />
+
+        <button
+          class="primary gap"
+          hover-class="btn-hover"
+          data-action="confirm"
+          bindtap="submit"
+          loading="{{busy}}"
+          disabled="{{busy}}"
+        >确认对齐，出方案和话术 →</button>
+      </view>
+    </block>
+
+    <!-- 阶段 4：已结案 -->
+    <block wx:elif="{{item.status === 'closed'}}">
+      <view class="mage-bubble">
+        <image src="/assets/mage.jpg" mode="aspectFill" class="avatar-sm"/>
+        <view class="bubble-body">这件事已经收口了。要是对方后面又冒出来翻旧账，随时点下方「重新跟进」。</view>
+      </view>
+      <view class="card strong">
+        <view class="row">
+          <text class="headline">实际结果</text>
+          <text class="tag closed">已归档</text>
+        </view>
+        <view class="judge-box copy">{{item.outcome}}</view>
+        <button class="secondary gap" bindtap="submit" data-action="reopen" loading="{{busy}}" disabled="{{busy}}">重新跟进这件事</button>
+      </view>
+    </block>
+
+    <!-- 阶段 2 & 3：待行动 / 等回复 -->
+    <block wx:else>
+      <view class="goal-banner">
+        <view class="goal-kicker">这次的沟通目标</view>
+        <view class="goal-text copy">{{item.goal}}</view>
+      </view>
+
+      <!-- 阶段 2：待行动（马哥判断 + 明黄可抄话术纸张块） -->
+      <block wx:if="{{item.status === 'active'}}">
+        <view class="card">
+          <view class="row judge-heading">
+            <view class="row-start">
+              <image src="/assets/mage.jpg" mode="aspectFill" class="avatar-sm"/>
+              <text class="headline">马哥判断</text>
+              <text wx:if="{{item.advice.quotaExhausted || item.advice.source === '本地模板'}}" class="meta-pill judge-badge">通用参考</text>
+            </view>
+            <button wx:if="{{ai}}" class="chip mini rethink-btn" hover-class="btn-hover" bindtap="ai" disabled="{{busy}}">
+              ↻ 换个思路
+            </button>
+          </view>
+          <view wx:if="{{item.advice.quotaExhausted}}" class="hint gap-sm">今日深度拆局次数已用完，先给你一份通用参考，明天零点恢复。</view>
+          <view class="judge-box copy">{{item.advice.judge}}</view>
+
+          <view class="label gap-sm">现在先做什么</view>
+          <view class="step-item" wx:for="{{item.advice.steps}}" wx:key="*this">
+            <text class="step-num">{{index + 1}}</text>
+            <text class="grow">{{item}}</text>
+          </view>
+        </view>
+
+        <view class="board">
+          <view class="row speech-heading">
+            <view class="row-start">
+              <text class="headline">直接这么说</text>
+              <text class="sticker">可编辑</text>
+            </view>
+            <view class="row-start">
+              <text wx:if="{{speech !== item.advice.speech && !busy}}" class="link restore-speech" bindtap="restoreSpeech">恢复原稿</text>
+              <text class="hint">{{speech.length}} / 1200</text>
+            </view>
+          </view>
+
+          <view class="speech-paper">
+            <textarea
+              class="speech-textarea"
+              value="{{speech}}"
+              data-key="speech"
+              bindinput="field"
+              maxlength="1200"
+              disabled="{{busy}}"
+              auto-height="true"
+            />
+          </view>
+
+          <view class="caution-bar" wx:if="{{item.advice.caution}}">这招别乱用：{{item.advice.caution}}</view>
+
+          <button class="primary gap" hover-class="btn-hover" bindtap="copyAndSend" loading="{{busy}}" disabled="{{busy}}">
+            复制话术并标记已发 →
+          </button>
+          <view class="speech-sub-actions">
+            <button class="text-link-btn {{copied ? 'copied' : ''}}" bindtap="copy" disabled="{{busy}}">
+              {{copied ? '✓ 已仅复制话术' : '仅复制话术'}}
+            </button>
+          </view>
+        </view>
+      </block>
+
+      <!-- 阶段 3：等回复 -->
+      <block wx:if="{{item.status === 'waiting'}}">
+        <view class="mage-bubble">
+          <image src="/assets/mage.jpg" mode="aspectFill" class="avatar-sm"/>
+          <view class="bubble-body">话术已标记为已发。记得粘贴给对方，收到回复后贴在下面，我帮你接下一轮。</view>
+        </view>
+
+        <view class="card">
+          <view class="row">
+            <text class="headline">我发出的话</text>
+            <button class="chip mini action-chip" bindtap="copySent">再复制一遍</button>
+          </view>
+          <view class="speech-paper">
+            <view class="speech-static copy" user-select="true">{{item.sent}}</view>
+          </view>
+        </view>
+
+        <view class="board">
+          <view class="row">
+            <text class="headline">对方怎么回？</text>
+            <view class="row-start import-tools">
+              <button class="chip mini action-chip scan" bindtap="scan" disabled="{{busy}}">导入微信截图</button>
+              <button class="chip mini action-chip" bindtap="pasteReply" disabled="{{busy}}">粘贴</button>
+            </view>
+          </view>
+          <textarea
+            class="raw"
+            value="{{reply}}"
+            maxlength="1200"
+            data-key="reply"
+            bindinput="field"
+            placeholder="把对方的原话贴进来，马哥帮你接着接招…"
+            disabled="{{busy}}"
+          />
+          <button
+            class="primary gap"
+            hover-class="btn-hover"
+            bindtap="submit"
+            data-action="reply"
+            loading="{{busy}}"
+            disabled="{{busy}}"
+          >记录回复，调整下一轮方案 →</button>
+        </view>
+      </block>
+    </block>
+
+    <!-- 跟进记录时间线 -->
+    <block wx:if="{{turns.length}}">
+      <view class="row section-head">
+        <text class="section-title">跟进记录</text>
+        <text class="sticker soft">共 {{turns.length}} 轮</text>
+      </view>
+      <view class="turn-card" wx:for="{{turns}}" wx:key="seq" wx:for-item="turn">
+        <view class="hint" style="font-weight: 800;">第 {{turn.seq}} 轮</view>
+        <view class="turn-me">
+          <view class="turn-role">我说</view>
+          <view class="copy">{{turn.speech}}</view>
+        </view>
+        <view class="turn-other">
+          <view class="turn-role">对方回</view>
+          <view class="copy">{{turn.reply}}</view>
+        </view>
+      </view>
+    </block>
+
+    <!-- 事情原委（默认折叠，按需展开） -->
+    <view wx:if="{{item.status !== 'draft'}}" class="card paper-warm">
+      <view class="collapse-head" bindtap="toggleContext">
+        <text class="headline">事情背景</text>
+        <text class="link">{{showContext ? '收起 ▲' : '展开 ▼'}}</text>
+      </view>
+      <block wx:if="{{showContext}}">
+        <view class="label">原始描述</view>
+        <view class="copy sub">{{item.input}}</view>
+        <block wx:if="{{item.facts}}">
+          <view class="label">已确认事实</view>
+          <view class="copy">{{item.facts}}</view>
+        </block>
+        <view wx:if="{{item.unknown}}" class="hint gap-sm copy">待核实 · {{item.unknown}}</view>
+        <view wx:if="{{item.status === 'closed'}}" class="hint gap-sm copy">目标 · {{item.goal}}</view>
+        <view wx:if="{{item.status === 'closed' && item.sent}}" class="hint gap-sm copy">最后发出 · {{item.sent}}</view>
+      </block>
+    </view>
+
+    <!-- 底部统一漫画风操作分组卡 -->
+    <view class="action-group">
+      <button wx:if="{{item.status !== 'draft'}}" class="action-row" hover-class="action-row-hover" bindtap="showCard" disabled="{{busy}}">
+        <view class="action-row-left">
+          <text class="action-badge share">↗︎</text>
+          <view class="action-row-text">
+            <view class="action-row-title">生成分享卡</view>
+            <view class="action-row-sub">自动隐去隐私，导出文字或漫画长图</view>
+          </view>
+        </view>
+        <text class="action-chevron">›</text>
+      </button>
+
+      <button wx:if="{{item.status === 'active' || item.status === 'waiting'}}" class="action-row" hover-class="action-row-hover" bindtap="openCloseSheet" disabled="{{busy}}">
+        <view class="action-row-left">
+          <text class="action-badge close">✓</text>
+          <view class="action-row-text">
+            <view class="action-row-title">记录结果并结案</view>
+            <view class="action-row-sub">事情谈妥或告一段落后归档</view>
+          </view>
+        </view>
+        <text class="action-chevron">›</text>
+      </button>
+
+      <button class="action-row danger" hover-class="action-row-danger-hover" bindtap="removeCase" disabled="{{busy}}">
+        <view class="action-row-left">
+          <text class="action-badge remove">×</text>
+          <view class="action-row-text">
+            <view class="action-row-title danger">删除这件事</view>
+          </view>
+        </view>
+        <text class="action-chevron danger">›</text>
+      </button>
+    </view>
+  </block>
+</view>
+
+<!-- 先让容器完成退出，恢复长页面的滚动位置。只互斥渲染当前弹层内容。 -->
+<page-container show="{{!restoringSheet && (!!preview || closing || !!confirmSheet)}}"
+  position="bottom" round="{{true}}" close-on-slide-down="{{false}}"
+  bind:clickoverlay="dismissSheet" bind:beforeleave="beforeSheetLeave" bind:afterleave="restoreOpenSheet">
+  <view class="sheet-base">
+    <view class="sheet-handle"></view>
+    <block wx:if="{{preview}}">
+      <view class="row">
+        <view class="row-start">
+          <text class="action-badge sm share">↗︎</text>
+          <text class="section-title">分享前，再看一眼</text>
+        </view>
+        <button class="sheet-cancel" bindtap="hideCard" disabled="{{busy || exporting}}">取消</button>
+      </view>
+      <view class="hint gap-xs">已自动隐去 {{preview.count}} 处敏感信息，发之前记得再核对一遍姓名、公司和业务细节。</view>
+      <scroll-view scroll-y="true" class="share-scroll">
+        <view wx:for="{{preview.fields}}" wx:key="label" class="share-field">
+          <view class="label">{{item.label}}</view>
+          <view class="{{index === 2 ? 'speech-paper' : 'share-box'}}">
+            <textarea class="share-text" auto-height="{{true}}" maxlength="{{item.limit}}" placeholder="留空将跳过这一段"
+              value="{{item.text}}" data-index="{{index}}" bindinput="editCard" disabled="{{busy || exporting}}" cursor-spacing="96"/>
+          </view>
+        </view>
+      </scroll-view>
+      <view class="row-start review-check" bindtap="approveCard">
+        <text class="check-icon {{approved ? 'checked' : ''}}">{{approved ? '✓' : ''}}</text>
+        <text>我已核对，确认没有隐私信息</text>
+      </view>
+      <view class="pair">
+        <button class="secondary" disabled="{{!approved || busy || exporting}}" data-type="copy" bindtap="exportCard">复制分享文字</button>
+        <button class="primary" hover-class="btn-hover" disabled="{{!approved || busy || exporting}}" data-type="save" bindtap="exportCard">保存漫画长图</button>
+      </view>
+      <canvas id="poster" type="2d" class="poster-canvas"></canvas>
+    </block>
+    <block wx:elif="{{closing}}">
+      <view class="row">
+        <view class="row-start">
+          <text class="action-badge sm close">✓</text>
+          <text class="section-title">这招最后结果怎么样？</text>
+        </view>
+        <button class="sheet-cancel" bindtap="hideCloseSheet" disabled="{{busy || exporting}}">取消</button>
+      </view>
+      <view class="chip-row gap-sm">
+        <button
+          wx:for="{{outcomePresets}}"
+          wx:key="*this"
+          class="chip mini {{outcomeTag === item ? 'active' : ''}}"
+          data-value="{{item}}"
+          bindtap="pickOutcome"
+          disabled="{{busy}}"
+        >{{item}}</button>
+      </view>
+      <textarea
+        class="field short gap-sm"
+        value="{{outcome}}"
+        maxlength="800"
+        data-key="outcome"
+        bindinput="field"
+        placeholder="谈成了吗？还有哪些后续或遗留风险？"
+        disabled="{{busy}}"
+        cursor-spacing="96"
+      />
+      <view class="pair">
+        <button class="secondary" bindtap="hideCloseSheet" disabled="{{busy}}">先不结案</button>
+        <button class="primary" hover-class="btn-hover" data-action="close" loading="{{busy}}" bindtap="submit" disabled="{{busy}}">
+          确认结案归档
+        </button>
+      </view>
+    </block>
+    <block wx:elif="{{confirmSheet}}">
+      <block wx:if="{{confirmSheet === 'delete'}}">
+        <view class="row">
+          <view class="row-start">
+            <text class="action-badge sm remove">×</text>
+            <text class="section-title">删除这件事？</text>
+          </view>
+          <button class="sheet-cancel" bindtap="hideConfirm" disabled="{{busy || exporting}}">取消</button>
+        </view>
+        <view class="caution-bar gap-sm">删除后无法恢复，这件事的方案和所有跟进记录会一并清除。</view>
+        <view class="pair">
+          <button class="secondary" bindtap="hideConfirm" disabled="{{busy}}">先留着</button>
+          <button class="danger-primary" hover-class="btn-hover" bindtap="confirmAction" loading="{{busy}}" disabled="{{busy}}">确认删除</button>
+        </view>
+      </block>
+      <block wx:elif="{{confirmSheet === 'rethink'}}">
+        <view class="row">
+          <view class="row-start">
+            <text class="action-badge sm share">↻</text>
+            <text class="section-title">换个思路重新拆局？</text>
+          </view>
+          <button class="sheet-cancel" bindtap="hideConfirm" disabled="{{busy || exporting}}">取消</button>
+        </view>
+        <view class="sheet-tip gap-sm">你刚才改过话术，重新生成会替换掉当前方案和编辑中的内容。</view>
+        <view class="pair">
+          <button class="secondary" bindtap="hideConfirm" disabled="{{busy}}">保留当前话术</button>
+          <button class="primary" hover-class="btn-hover" bindtap="confirmAction" loading="{{busy}}" disabled="{{busy}}">重新生成</button>
+        </view>
+      </block>
+    </block>
+  </view>
+</page-container>

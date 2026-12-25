@@ -1,0 +1,104 @@
+<import src="../../lib/search.wxml"/>
+<view class="screen">
+  <view class="row">
+    <view class="row-start">
+      <view class="page-title">主意库</view>
+      <text class="sticker tilt-right">{{totalCount}} 条实战</text>
+    </view>
+    <text class="hint">共 {{items.length}} 条</text>
+  </view>
+
+  <view class="mage-bubble">
+    <image src="/assets/mage.jpg" mode="aspectFill" class="avatar-sm"/>
+    <view class="bubble-body">有些坑，别人已经踩过了。马哥把应对的方法整理在这里，看看有没有你用得上的。</view>
+  </view>
+
+  <template is="searchBox" data="{{term, placeholder: '搜索汇报、拒绝、老板、被甩锅…'}}"/>
+
+  <scroll-view scroll-x="true" class="filter-scroll" enable-flex="true">
+    <view class="filter-pill {{favOnly ? 'selected' : ''}}" bindtap="toggleFavOnly">
+      <text>★ 仅收藏</text>
+      <text class="filter-count">{{favCount}}</text>
+    </view>
+    <view
+      wx:for="{{whoOptions}}"
+      wx:key="*this"
+      data-value="{{item}}"
+      class="filter-pill {{who === item ? 'selected' : ''}}"
+      bindtap="pickWho"
+    >{{item || '全部对象'}}</view>
+  </scroll-view>
+
+  <view class="row gap-sm">
+    <text class="link-muted" bindtap="toggleMoreFilters">
+      {{showFilters ? '收起场景筛选 ▲' : '按「做什么 / 处境」细筛 ▼'}}
+      <text wx:if="{{what || situation}}">（已选）</text>
+    </text>
+    <text wx:if="{{term || who || what || situation || favOnly}}" class="link" bindtap="resetFilters">重置筛选</text>
+  </view>
+
+  <view wx:if="{{showFilters}}" class="card paper-warm gap-sm">
+    <view class="filter-group-label" style="margin-top: 0;">要做什么</view>
+    <view class="chip-row">
+      <button
+        wx:for="{{whatOptions}}"
+        wx:key="*this"
+        class="chip mini {{what === item ? 'active' : ''}}"
+        data-value="{{item}}"
+        bindtap="pickWhat"
+      >{{item || '全部'}}</button>
+    </view>
+    <view class="filter-group-label">现在什么处境</view>
+    <view class="chip-row">
+      <button
+        wx:for="{{sitOptions}}"
+        wx:key="*this"
+        class="chip mini {{situation === item ? 'active' : ''}}"
+        data-value="{{item}}"
+        bindtap="pickSituation"
+      >{{item || '全部'}}</button>
+    </view>
+  </view>
+
+  <view wx:for="{{items}}" wx:key="id" id="{{item.id}}" class="card {{expanded === item.id ? 'strong' : ''}}">
+    <view class="row">
+      <view class="grow" bindtap="expand" data-id="{{item.id}}">
+        <view class="headline">{{item.title}}</view>
+        <view class="hint gap-xs">{{item.scene}}<text wx:if="{{item.signal}}"> · {{item.signal}}</text></view>
+      </view>
+      <view class="fav-btn {{favMap[item.id] ? 'on' : ''}}" catchtap="toggleFav" data-id="{{item.id}}">
+        {{favMap[item.id] ? '★ 已藏' : '☆ 收藏'}}
+      </view>
+    </view>
+
+    <view class="gap-sm" bindtap="expand" data-id="{{item.id}}">
+      <view style="font-weight: 600; color: #3d3126;">{{item.body}}</view>
+      <view class="row gap-xs">
+        <view class="row-start">
+          <text wx:for="{{item.who}}" wx:key="*this" wx:for-item="tag" class="meta-pill">{{tag}}</text>
+          <text wx:for="{{item.what}}" wx:key="*this" wx:for-item="tag" class="meta-pill">{{tag}}</text>
+        </view>
+        <text class="link">{{expanded === item.id ? '收起 ▲' : '看做法 ▼'}}</text>
+      </view>
+    </view>
+
+    <block wx:if="{{expanded === item.id}}">
+      <view class="label gap-sm">照着做</view>
+      <view class="step-item" wx:for="{{item.steps}}" wx:key="*this" wx:for-item="step" wx:for-index="sidx">
+        <text class="step-num">{{sidx + 1}}</text>
+        <text class="grow">{{step}}</text>
+      </view>
+      <view class="caution-bar">这招别乱用：{{item.caution}}</view>
+      <button class="primary gap" hover-class="btn-hover" bindtap="use" data-id="{{item.id}}">按我的情况改 →</button>
+      <button class="ghost gap-sm" open-type="share" data-id="{{item.id}}">把这条主意发给好友</button>
+    </block>
+  </view>
+
+  <view class="empty-box" wx:if="{{!items.length}}">
+    <view class="empty-title">没有匹配的主意</view>
+    <view class="empty-sub">换个关键词，或清空筛选条件看看全部 {{totalCount}} 条方法。</view>
+    <view class="empty-actions">
+      <button class="chip action-chip" bindtap="resetFilters">清空筛选</button>
+    </view>
+  </view>
+</view>

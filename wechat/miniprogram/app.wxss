@@ -1,0 +1,845 @@
+/* ═══════════════════════════════════════════════════════════
+   马哥的馊主意 · 微信小程序视觉基线（对齐桌面端暖亮漫画批注风）
+   ═══════════════════════════════════════════════════════════ */
+page {
+  background: #fff8ec;
+  color: #1c1410;
+  font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+  font-size: 28rpx;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+.screen {
+  padding: 24rpx 30rpx calc(64rpx + env(safe-area-inset-bottom));
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+}
+
+/* ── 通用布局 ── */
+.row,
+.row-start,
+.brand,
+.pair,
+.chip-row,
+.meta-row,
+.stepper {
+  display: flex;
+  align-items: center;
+}
+.row {
+  justify-content: space-between;
+}
+.row-start {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.gap-xs { margin-top: 10rpx; }
+.gap-sm { margin-top: 16rpx; }
+.gap { margin-top: 22rpx; }
+.gap-lg { margin-top: 32rpx; }
+
+/* ── 品牌头部 & 贴纸 ── */
+.brand {
+  font-weight: 800;
+  font-size: 30rpx;
+  color: #1c1410;
+}
+.avatar {
+  width: 68rpx;
+  height: 68rpx;
+  margin-right: 14rpx;
+  border-radius: 50%;
+  border: 3rpx solid #1c1410;
+  box-shadow: 3rpx 3rpx 0 #1c1410;
+  flex-shrink: 0;
+  background: #fff3c4;
+}
+.avatar-sm {
+  width: 56rpx;
+  height: 56rpx;
+  margin-right: 14rpx;
+  border-radius: 50%;
+  border: 3rpx solid #1c1410;
+  flex-shrink: 0;
+  background: #fff3c4;
+}
+.sticker {
+  display: inline-block;
+  margin-left: 12rpx;
+  padding: 4rpx 14rpx;
+  font-size: 21rpx;
+  font-weight: 800;
+  color: #1c1410;
+  background: #ffc933;
+  border: 2rpx solid #1c1410;
+  border-radius: 10rpx;
+  box-shadow: 2rpx 2rpx 0 #1c1410;
+  transform: rotate(-2deg);
+  line-height: 1.35;
+}
+.sticker.tilt-right {
+  transform: rotate(2deg);
+}
+.sticker.soft {
+  background: #fff3c4;
+  box-shadow: none;
+  transform: none;
+}
+
+/* ── 马哥批注气泡（对齐桌面端 MageBubble） ── */
+.mage-bubble {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 20rpx;
+}
+.bubble-body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 16rpx 22rpx;
+  background: #ffffff;
+  border: 2rpx solid #1c1410;
+  border-radius: 18rpx;
+  border-top-left-radius: 6rpx;
+  box-shadow: 3rpx 3rpx 0 rgba(28, 20, 16, 0.1);
+  font-size: 25rpx;
+  font-weight: 600;
+  color: #362920;
+  line-height: 1.5;
+}
+.bubble-body.warm {
+  background: #fff3c4;
+}
+
+/* ── 排版层级 ── */
+.hero {
+  padding: 28rpx 0 10rpx;
+}
+.title {
+  font-size: 46rpx;
+  font-weight: 900;
+  letter-spacing: -1rpx;
+  line-height: 1.25;
+  color: #1c1410;
+}
+.page-title {
+  font-size: 42rpx;
+  font-weight: 900;
+  line-height: 1.25;
+  color: #1c1410;
+}
+.sub {
+  color: #7a6a58;
+  font-size: 26rpx;
+  line-height: 1.5;
+}
+.hint {
+  font-size: 23rpx;
+  color: #7a6a58;
+  line-height: 1.45;
+}
+.headline {
+  font-size: 31rpx;
+  font-weight: 800;
+  line-height: 1.4;
+  color: #1c1410;
+}
+.section-head {
+  margin: 34rpx 0 12rpx;
+}
+.section-title {
+  font-size: 32rpx;
+  font-weight: 800;
+  color: #1c1410;
+}
+.label {
+  font-size: 26rpx;
+  font-weight: 800;
+  color: #1c1410;
+  margin: 24rpx 0 10rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.label-req {
+  font-size: 21rpx;
+  font-weight: 700;
+  color: #a3331b;
+  background: #ffe8e2;
+  padding: 2rpx 12rpx;
+  border-radius: 999rpx;
+}
+.label-opt {
+  font-size: 21rpx;
+  font-weight: 600;
+  color: #7a6a58;
+}
+.copy {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.link {
+  color: #1c1410;
+  font-size: 25rpx;
+  font-weight: 800;
+  border-bottom: 3rpx solid #ffc933;
+  padding-bottom: 2rpx;
+}
+.link-muted {
+  color: #7a6a58;
+  font-size: 24rpx;
+  font-weight: 700;
+}
+
+/* ── 卡片与主工作板（漫画粗描边 + 硬投影） ── */
+.board,
+.card {
+  box-sizing: border-box;
+  background: #ffffff;
+  border-radius: 22rpx;
+  padding: 26rpx;
+}
+.board {
+  margin-top: 22rpx;
+  border: 3rpx solid #1c1410;
+  box-shadow: 6rpx 6rpx 0 #1c1410;
+}
+.card {
+  display: block;
+  margin-top: 20rpx;
+  border: 2rpx solid #e5d0a8;
+  box-shadow: 3rpx 4rpx 0 rgba(28, 20, 16, 0.06);
+}
+.card.strong {
+  border: 3rpx solid #1c1410;
+  box-shadow: 5rpx 5rpx 0 #1c1410;
+}
+.card.paper-warm {
+  background: #fffcf3;
+  border-color: #e5d0a8;
+}
+.card.entry {
+  position: relative;
+  padding: 24rpx 26rpx;
+  transition: transform 0.1s ease;
+}
+.card-hover {
+  transform: translate(2rpx, 2rpx);
+  background: #fffcf3;
+}
+
+/* ── 三章步骤指示器（事情工作台） ── */
+.stepper {
+  justify-content: space-between;
+  margin-top: 18rpx;
+  padding: 16rpx 18rpx;
+  background: #fff1d6;
+  border: 2rpx solid #e5d0a8;
+  border-radius: 16rpx;
+}
+.step-node {
+  display: flex;
+  align-items: center;
+  font-size: 23rpx;
+  font-weight: 700;
+  color: #8c7b68;
+}
+.step-node.done {
+  color: #1f6b4e;
+}
+.step-node.now {
+  color: #1c1410;
+  font-weight: 900;
+}
+.step-dot {
+  width: 34rpx;
+  height: 34rpx;
+  line-height: 30rpx;
+  text-align: center;
+  border-radius: 50%;
+  margin-right: 8rpx;
+  font-size: 20rpx;
+  font-weight: 900;
+  border: 2rpx solid #b9a488;
+  background: #fff8ec;
+  color: #8c7b68;
+  box-sizing: border-box;
+}
+.step-node.done .step-dot {
+  background: #3dba8c;
+  border-color: #1c1410;
+  color: #ffffff;
+}
+.step-node.now .step-dot {
+  background: #ffc933;
+  border-color: #1c1410;
+  color: #1c1410;
+}
+.step-line {
+  flex: 1;
+  height: 3rpx;
+  margin: 0 12rpx;
+  background: #e5d0a8;
+}
+.step-line.done {
+  background: #3dba8c;
+}
+
+/* ── 输入控件 ── */
+.field,
+.raw,
+.line {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 28rpx;
+  line-height: 1.55;
+  color: #1c1410;
+}
+.raw {
+  height: 210rpx;
+  padding: 18rpx;
+  margin-top: 14rpx;
+  background: #fffbf2;
+  border: 2rpx solid #e5d0a8;
+  border-radius: 16rpx;
+}
+.field {
+  background: #fffbf2;
+  border: 2rpx solid #d8c29d;
+  border-radius: 16rpx;
+  padding: 18rpx 20rpx;
+}
+input.field {
+  height: 82rpx;
+  padding: 0 20rpx;
+}
+textarea.field {
+  height: 180rpx;
+}
+textarea.field.short {
+  height: 132rpx;
+}
+.search-wrap {
+  display: flex;
+  align-items: center;
+  background: #ffffff;
+  border: 2rpx solid #1c1410;
+  border-radius: 16rpx;
+  padding: 0 18rpx;
+  height: 82rpx;
+  box-shadow: 2rpx 2rpx 0 rgba(28, 20, 16, 0.08);
+}
+.search-icon {
+  flex-shrink: 0;
+  margin-right: 14rpx;
+}
+.search-wrap .clear-btn {
+  margin-right: -12rpx;
+  padding: 12rpx 18rpx;
+  font-size: 32rpx;
+  color: #62513f;
+}
+.search-input {
+  flex: 1;
+  min-width: 0;
+  height: 78rpx;
+  font-size: 27rpx;
+  color: #1c1410;
+}
+.clear-btn {
+  padding: 8rpx 12rpx;
+  font-size: 24rpx;
+  font-weight: 800;
+  color: #7a6a58;
+}
+
+button.ctx-toggle {
+  margin: 0;
+  padding: 0;
+  width: auto;
+  line-height: 80rpx;
+  font-size: 25rpx;
+  font-weight: 700;
+  color: #62513f;
+  background: transparent;
+}
+.ctx-box {
+  display: flex;
+  align-items: center;
+  height: 72rpx;
+  padding: 0 16rpx;
+  background: #fff8ec;
+  border: 2rpx solid #e5d0a8;
+  border-radius: 14rpx;
+}
+.ctx-badge {
+  font-size: 24rpx;
+  font-weight: 800;
+  color: #7a6a58;
+  margin-right: 22rpx;
+  flex-shrink: 0;
+}
+.ctx-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 25rpx;
+  height: 68rpx;
+}
+
+.pair {
+  margin-top: 20rpx;
+}
+.pair .primary,
+.pair .secondary {
+  flex: 1;
+  min-width: 0;
+}
+.pair .last,
+.pair .primary {
+  margin-left: 16rpx;
+}
+
+/* ── 按钮系统（品牌明黄 + 墨黑描边） ── */
+button.primary,
+button.secondary,
+button.ghost,
+button.chip {
+  margin: 0;
+  padding: 0;
+  font-weight: 800;
+  box-sizing: border-box;
+}
+button::after {
+  border: none;
+}
+button[disabled] {
+  opacity: 0.5;
+}
+
+button.primary {
+  width: 100%;
+  height: 88rpx;
+  line-height: 82rpx;
+  font-size: 29rpx;
+  color: #1c1410;
+  background: #ffc933;
+  border: 3rpx solid #1c1410;
+  border-radius: 16rpx;
+  box-shadow: 4rpx 4rpx 0 #1c1410;
+}
+.btn-hover {
+  transform: translate(2rpx, 2rpx);
+  box-shadow: 2rpx 2rpx 0 #1c1410 !important;
+}
+button.primary.sm,
+.nav-primary-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 62rpx;
+  line-height: 58rpx;
+  padding: 0 22rpx;
+  font-size: 24rpx;
+  font-weight: 800;
+  color: #1c1410;
+  background: #ffc933;
+  border: 2rpx solid #1c1410;
+  border-radius: 14rpx;
+  box-shadow: 3rpx 3rpx 0 #1c1410;
+  box-sizing: border-box;
+}
+
+button.secondary {
+  width: 100%;
+  height: 88rpx;
+  line-height: 84rpx;
+  font-size: 28rpx;
+  color: #1c1410;
+  background: #fff1d6;
+  border: 2rpx solid #1c1410;
+  border-radius: 16rpx;
+  box-shadow: 3rpx 3rpx 0 rgba(28, 20, 16, 0.14);
+}
+button.secondary.copied {
+  background: #e3f8ef;
+  color: #1b5e43;
+  border-color: #1b5e43;
+}
+
+button.ghost {
+  width: 100%;
+  height: 78rpx;
+  line-height: 74rpx;
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #7a6a58;
+  background: transparent;
+  border: 2rpx dashed #d8c29d;
+  border-radius: 16rpx;
+}
+
+button.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 58rpx;
+  line-height: 54rpx;
+  padding: 0 18rpx;
+  font-size: 23rpx;
+  font-weight: 700;
+  color: #4f3e2f;
+  background: #fff8ec;
+  border: 2rpx solid #e5d0a8;
+  border-radius: 999rpx;
+}
+button.chip.active {
+  background: #ffc933;
+  color: #1c1410;
+  border-color: #1c1410;
+  box-shadow: 2rpx 2rpx 0 #1c1410;
+}
+button.chip.mini {
+  height: 50rpx;
+  line-height: 46rpx;
+  padding: 0 16rpx;
+  font-size: 22rpx;
+}
+button.chip.action-chip {
+  background: #ffffff;
+  border-color: #1c1410;
+  color: #1c1410;
+}
+
+.chip-row {
+  flex-wrap: wrap;
+  margin-top: 12rpx;
+}
+.chip-row .chip {
+  margin: 0 12rpx 12rpx 0;
+}
+
+/* ── 可抄话术纸张重点块（对齐桌面端 Yellow Paper Block） ── */
+.speech-paper {
+  margin-top: 14rpx;
+  padding: 20rpx;
+  background: #fff3c4;
+  border: 3rpx solid #1c1410;
+  border-left-width: 10rpx;
+  border-radius: 16rpx;
+  box-shadow: 4rpx 4rpx 0 rgba(28, 20, 16, 0.12);
+}
+.speech-textarea {
+  width: 100%;
+  min-height: 176rpx;
+  font-size: 29rpx;
+  font-weight: 600;
+  line-height: 1.6;
+  color: #1c1410;
+  box-sizing: border-box;
+}
+.speech-static {
+  font-size: 29rpx;
+  font-weight: 600;
+  line-height: 1.6;
+  color: #1c1410;
+}
+
+/* ── 判断摘要 & 行动步骤 ── */
+.judge-box {
+  margin-top: 14rpx;
+  padding: 18rpx 20rpx;
+  background: #fff8ec;
+  border-left: 8rpx solid #ffb020;
+  border-radius: 10rpx;
+  font-size: 29rpx;
+  font-weight: 700;
+  color: #1c1410;
+  line-height: 1.55;
+}
+.step-item {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 14rpx;
+  font-size: 27rpx;
+  line-height: 1.5;
+}
+.step-num {
+  width: 38rpx;
+  height: 38rpx;
+  line-height: 34rpx;
+  text-align: center;
+  border-radius: 50%;
+  background: #1c1410;
+  color: #ffc933;
+  font-size: 21rpx;
+  font-weight: 900;
+  margin-right: 14rpx;
+  margin-top: 4rpx;
+  flex-shrink: 0;
+}
+
+/* ── 风险提醒 / 目标横幅 / 异常条 ── */
+.caution-bar {
+  margin-top: 16rpx;
+  padding: 14rpx 18rpx;
+  background: #ffe8e2;
+  border: 2rpx solid #f6b9a8;
+  border-radius: 12rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #9b2e19;
+  line-height: 1.45;
+}
+.goal-banner {
+  margin-top: 18rpx;
+  padding: 18rpx 22rpx;
+  background: #ffffff;
+  border: 2rpx solid #1c1410;
+  border-left: 10rpx solid #ffc933;
+  border-radius: 14rpx;
+}
+.goal-kicker {
+  font-size: 21rpx;
+  font-weight: 800;
+  color: #8f6200;
+  letter-spacing: 1rpx;
+}
+.goal-text {
+  margin-top: 4rpx;
+  font-size: 29rpx;
+  font-weight: 800;
+  color: #1c1410;
+}
+.alert {
+  color: #9b2e19;
+  font-size: 25rpx;
+  font-weight: 600;
+  padding: 18rpx 20rpx;
+  background: #ffe8e2;
+  border: 2rpx solid #ff6b4a;
+  border-radius: 14rpx;
+}
+.busy-bar {
+  display: flex;
+  align-items: center;
+  padding: 16rpx 20rpx;
+  margin-bottom: 16rpx;
+  background: #fff3c4;
+  border: 2rpx solid #1c1410;
+  border-radius: 14rpx;
+  font-size: 25rpx;
+  font-weight: 700;
+  color: #1c1410;
+}
+
+/* ── 状态标签 & 元信息胶囊 ── */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4rpx 16rpx;
+  font-size: 22rpx;
+  font-weight: 800;
+  border-radius: 999rpx;
+  border: 2rpx solid transparent;
+}
+.tag.draft {
+  background: #fff3c4;
+  color: #825700;
+  border-color: #f0d070;
+}
+.tag.active {
+  background: #e3f8ef;
+  color: #196246;
+  border-color: #9ae0c3;
+}
+.tag.waiting {
+  background: #e8f2fc;
+  color: #21578f;
+  border-color: #a9cdf2;
+}
+.tag.closed {
+  background: #efe9dc;
+  color: #66594b;
+  border-color: #d8ccb8;
+}
+.meta-pill {
+  display: inline-block;
+  padding: 4rpx 14rpx;
+  margin: 8rpx 10rpx 0 0;
+  font-size: 22rpx;
+  font-weight: 700;
+  color: #6c5b48;
+  background: #fff8ec;
+  border: 1.5rpx solid #e5d0a8;
+  border-radius: 999rpx;
+}
+.meta-pill.accent {
+  background: #fff3c4;
+  color: #1c1410;
+  border-color: #1c1410;
+}
+.meta-pill.turns {
+  background: #e8f2fc;
+  color: #21578f;
+  border-color: #c2dcf7;
+}
+
+/* ── 参考主意条 ── */
+.idea-ref {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16rpx;
+  padding: 12rpx 18rpx;
+  background: #fff3c4;
+  border: 2rpx solid #1c1410;
+  border-radius: 12rpx;
+  font-size: 24rpx;
+  font-weight: 700;
+}
+
+/* ── 横向筛选栏（事情页 & 主意库） ── */
+.filter-scroll {
+  white-space: nowrap;
+  margin-top: 20rpx;
+  width: 100%;
+}
+.filter-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 12rpx;
+  padding: 10rpx 22rpx;
+  font-size: 25rpx;
+  font-weight: 700;
+  color: #6c5b48;
+  background: #ffffff;
+  border: 2rpx solid #e5d0a8;
+  border-radius: 999rpx;
+}
+.filter-pill.selected {
+  color: #1c1410;
+  background: #ffc933;
+  border-color: #1c1410;
+  box-shadow: 2rpx 2rpx 0 #1c1410;
+}
+.filter-count {
+  margin-left: 8rpx;
+  font-size: 21rpx;
+  opacity: 0.78;
+}
+
+/* ── 主意库筛选面板 & 收藏星标 ── */
+.filter-group-label {
+  font-size: 22rpx;
+  font-weight: 800;
+  color: #7a6a58;
+  margin: 14rpx 0 8rpx;
+}
+.fav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6rpx 16rpx;
+  font-size: 22rpx;
+  font-weight: 800;
+  color: #7a6a58;
+  background: #fff8ec;
+  border: 2rpx solid #e5d0a8;
+  border-radius: 999rpx;
+  margin-left: 12rpx;
+  flex-shrink: 0;
+}
+.fav-btn.on {
+  background: #fff3c4;
+  color: #9a6400;
+  border-color: #ffb020;
+}
+
+/* ── 跟进记录时间线 ── */
+.turn-card {
+  margin-top: 16rpx;
+  padding: 20rpx 22rpx;
+  background: #ffffff;
+  border: 2rpx solid #e5d0a8;
+  border-radius: 18rpx;
+}
+.turn-me {
+  padding: 14rpx 16rpx;
+  background: #fff8ec;
+  border-radius: 12rpx;
+  margin-top: 8rpx;
+}
+.turn-other {
+  padding: 14rpx 16rpx;
+  background: #e8f2fc;
+  border-radius: 12rpx;
+  margin-top: 12rpx;
+}
+.turn-role {
+  font-size: 21rpx;
+  font-weight: 800;
+  color: #7a6a58;
+  margin-bottom: 4rpx;
+}
+.turn-other .turn-role {
+  color: #21578f;
+}
+
+/* ── 可折叠原委卡 & 空状态 ── */
+.collapse-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.empty-box {
+  margin-top: 24rpx;
+  padding: 40rpx 28rpx;
+  text-align: center;
+  background: #fffdf7;
+  border: 2rpx dashed #dcc7a1;
+  border-radius: 20rpx;
+}
+.empty-title {
+  font-size: 29rpx;
+  font-weight: 800;
+  color: #1c1410;
+}
+.empty-sub {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: #7a6a58;
+}
+.empty-actions {
+  margin-top: 22rpx;
+  display: flex;
+  justify-content: center;
+}
+.footer-link {
+  display: block;
+  text-align: center;
+  margin: 34rpx 0 12rpx;
+  font-size: 26rpx;
+  font-weight: 800;
+  color: #7a6a58;
+}
+
+.import-tools { justify-content: flex-end; }
+.import-tools .chip { margin-left: 12rpx; }
+
+.ctx-pick { max-width: 100%; }
+.ctx-pick text { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.wait-hint { margin-left: 14rpx; font-size: 23rpx; font-weight: 700; color: #97512d; }
+
+/* 恢复按钮基础样式重置掉的纵向间距。 */
+button.gap { margin-top: 22rpx; }
+button.gap-sm { margin-top: 16rpx; }
+
+.import-tools button.scan { background: #fff3c4; font-weight: 800; }
+.import-tools button.chip { min-height: 58rpx; padding: 0 14rpx; }

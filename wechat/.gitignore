@@ -1,0 +1,14 @@
+**/node_modules/
+.DS_Store
+*.log
+project.private.config.json
+.env
+.env.*
+*.pem
+
+# 本地微信与云开发配置
+/project.config.json
+/cloudbaserc.json
+/miniprogram/env.js
+*.key
+*.p12

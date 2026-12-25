@@ -1,0 +1,120 @@
+<import src="../../lib/list.wxml"/>
+<view class="screen">
+  <view class="row">
+    <view class="brand">
+      <image src="/assets/mage.jpg" mode="aspectFill" class="avatar"/>
+      <view>
+        <view>马哥的馊主意</view>
+        <view class="hint">职场沟通救急军师</view>
+      </view>
+    </view>
+    <navigator class="profile-pill" url="/pages/profile/index">{{profileTag}} ›</navigator>
+  </view>
+
+  <view wx:if="{{error}}" class="alert gap">
+    <text>{{error}} </text>
+    <text class="link" bindtap="retry">重试连接</text>
+  </view>
+
+  <view class="hero">
+    <view class="row-start"><text class="title">这回，怎么回？</text><text class="sticker">3 分钟抄到话</text></view>
+  </view>
+
+  <view class="board">
+    <view class="row">
+      <text class="headline">发生了什么？</text>
+      <view class="row-start import-tools">
+        <button class="chip mini action-chip scan" bindtap="scan" disabled="{{busy}}">导入截图</button>
+        <button class="chip mini action-chip" bindtap="pasteInput" disabled="{{busy}}">粘贴</button>
+      </view>
+    </view>
+    <textarea
+      class="raw"
+      placeholder="直接描述情况，或粘贴聊天、导入微信截图。你也可以在对话后补充自己的想法。"
+      maxlength="1500"
+      value="{{inputText}}"
+      data-key="input"
+      bindinput="field"
+      disabled="{{busy}}"
+    />
+    <view class="row">
+      <button class="ctx-toggle" bindtap="toggleContext" hover-class="btn-hover">
+        <text wx:if="{{contextOpen}}">− 收起背景</text>
+        <text wx:else>＋ 补充背景{{person || project ? '（已填）' : '（选填）'}}</text>
+      </button>
+      <view class="row-start">
+        <text wx:if="{{hasInput && !busy}}" class="clear-btn" bindtap="clearInput">清空</text>
+        <text class="hint">{{inputLen}} / 1500</text>
+      </view>
+    </view>
+
+    <view wx:if="{{contextOpen}}">
+      <view class="ctx-box">
+        <text class="ctx-badge">沟通对象</text>
+        <input class="ctx-input" placeholder="对方的身份或称呼" maxlength="40" data-key="person" bindfocus="suggest" value="{{person}}" bindinput="field" disabled="{{busy}}"/>
+      </view>
+      <view class="ctx-box gap-sm">
+        <text class="ctx-badge">相关项目</text>
+        <input class="ctx-input" placeholder="项目名称" maxlength="60" data-key="project" bindfocus="suggest" value="{{project}}" bindinput="field" disabled="{{busy}}"/>
+      </view>
+
+      <view wx:if="{{(suggest === 'person' && people.length) || (suggest === 'project' && projects.length)}}" class="chip-row">
+        <button wx:for="{{suggest === 'person' ? people : projects}}" wx:key="*this" class="chip mini ctx-pick"
+          bindtap="chooseContext" data-key="{{suggest}}" data-value="{{item}}" disabled="{{busy}}">
+          <text>{{item}}</text>
+        </button>
+        <text class="link-muted" bindtap="suggest" data-key="">收起推荐</text>
+      </view>
+    </view>
+
+    <view class="row goal-heading">
+      <view class="row-start">
+        <text class="headline">你想达到什么目的？</text>
+        <text class="label-req">必填</text>
+      </view>
+      <text wx:if="{{goalLen}}" class="hint">{{goalLen}} / 300</text>
+    </view>
+    <textarea
+      class="field goal-input"
+      placeholder="写下期望的结果，或选一个目标再修改"
+      maxlength="300"
+      value="{{goalText}}"
+      data-key="goal"
+      bindinput="field"
+      disabled="{{busy}}"
+    />
+    <view class="goal-options">
+      <button wx:for="{{goalOptions}}" wx:key="*this"
+        class="chip goal-choice {{goalIndex === index ? 'active' : ''}}"
+        data-value="{{item}}" bindtap="pickGoal" disabled="{{busy}}">{{item}}</button>
+    </view>
+
+    <view class="idea-ref" wx:if="{{idea}}">
+      <text>参考主意 · {{idea}}</text>
+      <text class="link-muted" bindtap="clearIdea">移除 ×</text>
+    </view>
+
+    <button
+      class="primary gap"
+      hover-class="btn-hover"
+      bindtap="create"
+      loading="{{busy}}"
+      disabled="{{busy}}"
+    >{{busy ? '马哥正在拆局…' : '救个急，先拆局 →'}}</button>
+    <view wx:if="{{mode === 'cloud'}}" class="hint gap-xs">发送内容仅用于生成建议，建议先隐去真实姓名与联系方式。</view>
+  </view>
+
+  <view class="row section-head">
+    <text class="section-title">待跟进的事</text>
+    <navigator open-type="switchTab" url="/pages/things/index" class="link">全部事情 ›</navigator>
+  </view>
+  <template is="rows" data="{{items: recent}}"/>
+  <view wx:if="{{!recent.length && !listLoading && !busy && !error}}" class="empty-box">
+    <view class="empty-title">暂无待跟进的事</view>
+    <view class="empty-sub">创建事情后，可以在这里继续跟进。</view>
+  </view>
+
+  <view class="hint gap" wx:if="{{mode === 'local' && !error}}">
+    当前为离线体验，记录仅保存在这台手机上。
+  </view>
+</view>

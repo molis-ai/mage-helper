@@ -1,0 +1,22 @@
+{
+  "envId": "",
+  "functionRoot": "cloudfunctions",
+  "functions": [
+    {
+      "name": "mageCases",
+      "runtime": "Nodejs24.11",
+      "handler": "index.main",
+      "timeout": 25,
+      "installDependency": false,
+      "memorySize": 1024
+    },
+    {
+      "name": "mageChatOcr",
+      "runtime": "Nodejs24.11",
+      "handler": "index.main",
+      "timeout": 30,
+      "installDependency": false,
+      "memorySize": 1024
+    }
+  ]
+}

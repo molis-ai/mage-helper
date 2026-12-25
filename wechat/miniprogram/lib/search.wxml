@@ -1,0 +1,13 @@
+<template name="searchBox">
+  <view class="search-wrap gap-sm">
+    <icon class="search-icon" type="search" size="18" color="#62513f" aria-hidden="true"/>
+    <input
+      class="search-input"
+      value="{{term}}"
+      placeholder="{{placeholder}}"
+      confirm-type="search"
+      bindinput="search"
+    />
+    <text wx:if="{{term}}" class="clear-btn" aria-role="button" aria-label="清空搜索" bindtap="clearSearch">×</text>
+  </view>
+</template>

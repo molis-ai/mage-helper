@@ -1,0 +1,210 @@
+.judge-heading {
+  gap: 12rpx;
+}
+.judge-badge {
+  margin: 0 0 0 12rpx;
+}
+button.rethink-btn {
+  flex-shrink: 0;
+  background: #fff8ec;
+  border: 2rpx solid #1c1410;
+  color: #1c1410;
+  box-shadow: 2rpx 2rpx 0 #1c1410;
+}
+
+.speech-sub-actions {
+  margin-top: 18rpx;
+  display: flex;
+  justify-content: center;
+}
+button.text-link-btn {
+  margin: 0;
+  padding: 6rpx 16rpx;
+  width: auto;
+  height: auto;
+  line-height: 1.4;
+  background: transparent;
+  font-size: 25rpx;
+  font-weight: 800;
+  color: #7a6a58;
+  border-bottom: 3rpx solid #ffc933;
+  border-radius: 0;
+}
+button.text-link-btn.copied {
+  color: #1b5e43;
+  border-bottom-color: #3dba8c;
+}
+
+/* ── 底部统一漫画风分组操作卡 ── */
+.action-group {
+  margin-top: 22rpx;
+  background: #ffffff;
+  border: 2rpx solid #1c1410;
+  border-radius: 22rpx;
+  box-shadow: 4rpx 4rpx 0 #1c1410;
+  overflow: hidden;
+}
+button.action-row {
+  width: 100%;
+  margin: 0;
+  padding: 24rpx 26rpx;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  line-height: 1.4;
+  box-sizing: border-box;
+}
+button.action-row + button.action-row {
+  border-top: 2rpx solid #f0e3cc;
+}
+.action-row-hover {
+  background: #fffcf3 !important;
+}
+.action-row-danger-hover {
+  background: #fff4f1 !important;
+}
+.action-row-left {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+.action-badge {
+  width: 56rpx;
+  height: 56rpx;
+  line-height: 52rpx;
+  text-align: center;
+  border-radius: 14rpx;
+  border: 2rpx solid #1c1410;
+  box-shadow: 2rpx 2rpx 0 #1c1410;
+  font-size: 28rpx;
+  font-weight: 900;
+  margin-right: 20rpx;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+.action-badge.share {
+  background: #ffc933;
+  color: #1c1410;
+}
+.action-badge.close {
+  background: #e3f8ef;
+  border-color: #196246;
+  box-shadow: 2rpx 2rpx 0 #196246;
+  color: #196246;
+}
+.action-badge.remove {
+  background: #ffe8e2;
+  border-color: #bf432d;
+  box-shadow: 2rpx 2rpx 0 #bf432d;
+  color: #bf432d;
+}
+.action-row-text {
+  flex: 1;
+  min-width: 0;
+}
+.action-row-title {
+  font-size: 27rpx;
+  font-weight: 800;
+  color: #1c1410;
+}
+.action-row-title.danger {
+  color: #bf432d;
+}
+.action-row-sub {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  font-weight: 500;
+  color: #7a6a58;
+}
+.action-chevron {
+  margin-left: 14rpx;
+  font-size: 28rpx;
+  font-weight: 800;
+  color: #8c7b68;
+  flex-shrink: 0;
+}
+.action-chevron.danger {
+  color: #d68c7d;
+}
+
+.sheet-base {
+  padding: 20rpx 32rpx calc(32rpx + env(safe-area-inset-bottom));
+  background: #fff8ec;
+  border-top: 4rpx solid #1c1410;
+}
+.sheet-handle {
+  width: 76rpx;
+  height: 8rpx;
+  border-radius: 999rpx;
+  background: #d8c29d;
+  margin: 0 auto 22rpx;
+}
+.action-badge.sm {
+  width: 48rpx;
+  height: 48rpx;
+  line-height: 44rpx;
+  font-size: 24rpx;
+  border-radius: 12rpx;
+  margin-right: 14rpx;
+}
+.sheet-tip {
+  padding: 18rpx 20rpx;
+  background: #fff3c4;
+  border: 2rpx solid #1c1410;
+  border-radius: 14rpx;
+  font-size: 25rpx;
+  font-weight: 600;
+  color: #362920;
+  line-height: 1.5;
+}
+button.danger-primary {
+  flex: 1;
+  min-width: 0;
+  margin: 0 0 0 16rpx;
+  padding: 0;
+  height: 88rpx;
+  line-height: 82rpx;
+  font-size: 29rpx;
+  font-weight: 800;
+  color: #ffffff;
+  background: #d64029;
+  border: 3rpx solid #1c1410;
+  border-radius: 16rpx;
+  box-shadow: 4rpx 4rpx 0 #1c1410;
+  box-sizing: border-box;
+}
+.sheet-base .section-title { line-height: 1.35; }
+.sheet-base .row-start { flex-wrap: nowrap; min-width: 0; }
+button.sheet-cancel {
+  width: auto;
+  min-width: 88rpx;
+  margin: 0;
+  text-align: right;
+  padding: 8rpx 0 8rpx 20rpx;
+  flex-shrink: 0;
+  background: transparent;
+  font-size: 25rpx;
+  font-weight: 700;
+  line-height: 1.5;
+  color: #7a6a58;
+}
+.share-scroll { height: 42vh; margin: 14rpx 0; }
+.share-field { padding: 0 8rpx 8rpx; }
+.share-box { background: #fff; padding: 18rpx; border: 2rpx solid #e5d0a8; border-radius: 16rpx; }
+.share-text { width: 100%; font-size: 27rpx; line-height: 1.55; }
+.review-check { font-size: 26rpx; font-weight: 700; padding: 10rpx 0; }
+.check-icon {
+  margin-right: 16rpx; border: 2rpx solid #1c1410; width: 34rpx; height: 34rpx;
+  line-height: 34rpx; text-align: center; border-radius: 8rpx; background: white;
+}
+.check-icon.checked { background: #ffc933; }
+.poster-canvas { position: fixed; top: -10000px; left: -10000px; width: 320px; height: 240px; }
+
+.speech-heading { flex-wrap: wrap; gap: 12rpx; }
+.speech-heading .row-start:last-child { margin-left: auto; }
+.restore-speech { margin-right: 16rpx; }

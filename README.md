@@ -75,6 +75,7 @@ open PRODUCT_DISCUSSION.md
 | 路径 | 说明 |
 |------|------|
 | `app/` | Tauri 桌面应用 |
+| `miniprogram/` | 微信小程序版，见 [说明](miniprogram/README.md) |
 | `design/` | 设计资产 |
 | `share-h5/` | 分享用 H5 |
 | `PRODUCT_*.md` · `SKILLS.md` · `reference.md` | 产品与研究文档 |

@@ -76,15 +76,25 @@ async function generate({ db, owner, event, item, history, existingId }, save) {
   if (state.existing) return state.existing
   if (state.exhausted) {
     // 主动重算时保留已有话术，避免用模板覆盖已生成的方案。
-    if (event.action === 'ai') throw Error('今日深度拆局次数已用完，已保留当前方案')
-    item.advice = { ...require('./flow').plan(item, event.action === 'reply' ? event.form.reply.trim() : ''),
-      quotaExhausted: true }
+    if (['ai', 'ask', 'revise'].includes(event.action)) throw Error('今日深度拆局次数已用完，已保留当前方案')
+    const flow = require('./flow')
+    flow.replaceAdvice(item, { ...flow.plan(item, event.action === 'reply' ? event.form.reply.trim() : ''), quotaExhausted: true })
     await db.runTransaction(save)
     return
   }
   try {
     const records = await history()
-    item.advice = await require('./advice').getAdvice(item, records, event.profile)
+    const flow = require('./flow')
+    const advice = await require('./advice').getAdvice(item, records, event.profile, event)
+    if (advice.missing) {
+      item.status = 'draft'
+      item.evidence = advice.missing.map(text => ({ status: '待确认', text }))
+    } else if (event.action === 'ask') flow.answer(item, event.form.question.trim(), advice.answer)
+    else {
+      flow.replaceAdvice(item, advice)
+      if (advice.personHint) item.personHint = advice.personHint
+      if (advice.projectHint) item.projectHint = advice.projectHint
+    }
     await db.runTransaction(async tx => {
       const ref = quota(tx)
       const current = await readDoc(ref)

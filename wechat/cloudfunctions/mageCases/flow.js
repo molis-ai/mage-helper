@@ -1,4 +1,5 @@
 // 客户端本机演示与云函数复用同一份状态规则。
+const { sceneAdvice, restyle } = require('./engine')
 const labels = { draft: '待确认', active: '待行动', waiting: '等回复', closed: '已结案' }
 
 function required(value, limit, label) {
@@ -10,6 +11,8 @@ function required(value, limit, label) {
 function draft(form) {
   const input = required(form.input, 1500, '事情描述')
   return {
+    ...(typeof form.eventId === 'string' && /^[a-z0-9_-]{1,64}$/i.test(form.eventId) ? { eventId: form.eventId } : {}),
+    ...(form.draftGoal ? { goal: required(form.draftGoal, 300, '目标') } : {}),
     input, title: Array.from(input.split(/[。！？\n]/)[0] || input).slice(0, 28).join(''),
     person: (form.person || '').trim().slice(0, 40),
     project: (form.project || '').trim().slice(0, 60),
@@ -63,65 +66,134 @@ const goals = {
 const goalOptions = Object.keys(goals)
 
 function plan(item, reply) {
-  const context = reply || item.input
-  let judge = '先把目标讲清楚，再约一个具体的回复时间。'
-  let steps = ['复述双方已经确认的内容', '提出一个可以直接回答的问题']
-  let speech = '我想先确认一下：' + item.goal + '。你看下一步由谁跟进，什么时候能有结果？'
-  if (/插队|加塞|加需求|优先级|临时|拒绝|加活|顶回去/.test(context + item.idea)) {
-    judge = '先让对方确认优先级，再承诺新任务的交付时间。'
-    steps = ['列出新任务会挤占的工作', '请对方确认哪一项可以顺延']
-    speech = '新需求我收到了。手上的任务已经排满，如果这件事优先，原计划里哪一项可以顺延？确认后我就更新排期。'
-  } else if (/延期|来不及|赶不上|交付|汇报|进度|上线/.test(context + item.idea)) {
-    judge = '先说明交付风险，给对方一个可以拍板的选择。'
-    steps = ['说清哪些内容可以按期完成', '把缩小范围和调整时间两个选项摆出来']
-    speech = '目前按原计划交付有风险。我们可以先交核心部分，或者调整时间一次交齐。你更倾向哪一种？'
-  } else if (/没回|催|跟进|未回|不回/.test(context + item.idea)) {
-    judge = '把等待的决定写具体，给对方一个简单的回复选项。'
-    steps = ['简要说明目前卡在哪里', '询问能否确认，或约定下一次同步时间']
-    speech = '想跟进一下上次说的事情。' + item.goal + '，你看现在方便确认吗？如果还需要时间，我们可以约个时间再碰一下。'
-  }
-  if (goalOptions.includes(item.goal)) {
+  if (!reply && goalOptions.includes(item.goal)) {
     const preset = goals[item.goal]
-    judge = preset.judge
-    steps = preset.steps.slice()
-    speech = preset.speech
+    return { ...preset, steps: preset.steps.slice(), source: '本地模板', caution: '发出前核对人名、时间和承诺。' }
   }
-  if (reply && /可以|没问题|好的|同意|就这样/.test(reply) && !/不可以|不同意/.test(reply)) {
-    judge = '对方已经给出肯定回复，先核对双方理解的范围。'
-    steps = ['把已同意的内容复述一遍', '核对执行人和下一次同步时间']
-    speech = '我按这个安排推进，具体进展会及时同步。有变动的话也请告诉我。'
-  }
-  if (reply) {
-    const excerpt = Array.from(reply).slice(0, 60).join('')
-    speech = '收到，你提到「' + excerpt + (excerpt === reply ? '' : '…') + '」。' + speech
-  }
-  return { judge, steps, speech, source: '本地模板', caution: '发出前核对人名、时间和承诺。' }
+  return sceneAdvice(item, reply)
 }
 
-function change(item, action, form, useTemplate = true) {
+const pending = item => (item.evidence || []).some(f => f.status === '待确认')
+const ready = item => !!(item.goal || '').trim() && !pending(item)
+const invalid = '请检查填写内容或长度'
+function text(value, limit) {
+  if (value == null) return ''
+  if (typeof value !== 'string' || value.trim().length > limit) throw Error(invalid)
+  return value.trim()
+}
+function list(values, limit, normalize) {
+  if (!Array.isArray(values) || values.length > limit) throw Error(invalid)
+  return values.map(normalize)
+}
+
+function alignment(form) {
+  const title = text(form.title, 80)
+  if (!title) throw Error('请填写事情标题')
+  const evidence = list(form.evidence, 15, fact => {
+    const value = text(fact && fact.text, 500)
+    if (!value || !['已确认', '推测', '待确认'].includes(fact.status)) throw Error(invalid)
+    return { status: fact.status, text: value }
+  })
+  const materials = list(form.materials, 10, raw => {
+    const value = text(raw, 1500)
+    if (!value) throw Error(invalid)
+    return value
+  })
+  return {
+    title, evidence, materials, goal: text(form.goal, 300), notes: text(form.notes, 1000),
+    person: text(form.person, 40), project: text(form.project, 60), idea: text(form.idea, 40),
+    facts: evidence.filter(f => f.status === '已确认').map(f => f.text).join('\n'),
+    unknown: evidence.filter(f => f.status === '待确认').map(f => f.text).join('\n')
+  }
+}
+
+// 改稿保留最近 12 个不同版本。恢复过去的版本也可以撤回。
+function remember(item, speech) {
+  if (!speech) return
+  item.history = [speech, ...(item.history || []).filter(s => s !== speech)].slice(0, 12)
+}
+function saveSpeech(item, speech) {
+  const previous = item.edited || (item.advice && item.advice.speech)
+  if (previous !== speech) remember(item, previous)
+  item.edited = speech
+}
+function replaceAdvice(item, advice) {
+  if (item.edited || item.advice) remember(item, item.edited || item.advice.speech)
+  item.edited = ''
+  item.advice = advice
+}
+function answer(item, question, answerText) {
+  item.questions = [...(item.questions || []), { question, answer: answerText }].slice(-8)
+}
+function change(item, action, form = {}, useTemplate = true) {
   const result = { ...item, version: item.version + 1 }
   let turn
-  if (item.status === 'draft' && action === 'confirm') {
+  if (['align', 'compose'].includes(action) && ['draft', 'active'].includes(item.status)) {
+    Object.assign(result, alignment(form))
+    if (action === 'compose' && !ready(result)) throw Error('请先选目标并核对待确认事实')
+    if (form.speech && item.status === 'active') saveSpeech(result, required(form.speech, 1200, '实际发送的话'))
+    result.status = action === 'compose' ? 'active' : 'draft'
+    if (useTemplate && action === 'compose') replaceAdvice(result, plan(result, ''))
+  } else if (action === 'notes') {
+    result.notes = text(form.notes, 1000)
+    if (form.materials) result.materials = list(form.materials, 10, raw => required(raw, 1500, '事情描述'))
+  } else if (item.status === 'draft' && action === 'confirm' && !item.evidence) {
     result.facts = required(form.facts, 1000, '已确认事实')
     result.goal = required(form.goal, 300, '目标')
     result.unknown = (form.unknown || '').trim().slice(0, 500)
     if (useTemplate) result.advice = plan(result, '')
     result.status = 'active'
-  } else if (item.status === 'active' && action === 'sent') {
-    result.sent = required(form.speech, 1200, '实际发送的话')
-    result.status = 'waiting'
+  } else if (item.status === 'active' && ['edit', 'sent', 'revise', 'ask'].includes(action)) {
+    if (!ready(item)) throw Error('请先选目标并核对待确认事实')
+    if (action === 'ask') {
+      const question = required(form.question, 300, '问题')
+      if (useTemplate) {
+        const advice = item.advice
+        const reply = /风险|小心|注意|坑/.test(question) ? advice.caution
+          : /为什么|怎么想|判断/.test(question) ? advice.judge : advice.steps.join('。')
+        answer(result, question, reply || advice.judge)
+      }
+    } else {
+      const speech = required(form.speech, 1200, '实际发送的话')
+      saveSpeech(result, speech)
+      if (action === 'sent') {
+        result.sent = speech
+        result.status = 'waiting'
+        result.sentAt = Date.now()
+      }
+      if (action === 'revise') {
+        const style = required(form.style, 300, '要求')
+        if (useTemplate) {
+          const next = restyle(speech, style)
+          if (next === speech) throw Error('这句暂无本地改写，请直接编辑')
+          saveSpeech(result, next)
+        }
+      }
+    }
+  } else if (item.status === 'waiting' && action === 'undo') {
+    result.status = 'active'
+    result.edited = item.sent
+    result.sent = ''
+    result.sentAt = 0
   } else if (item.status === 'waiting' && action === 'reply') {
     if (item.count >= 40) throw new Error('每件事最多记录 40 轮')
     const reply = required(form.reply, 1200, '对方回复')
     result.count++
     turn = { seq: result.count, speech: item.sent, reply }
-    if (useTemplate) result.advice = plan(result, reply)
+    if (useTemplate) replaceAdvice(result, plan(result, reply))
     result.status = 'active'
-  } else if (['waiting', 'active'].includes(item.status) && action === 'close') {
-    result.outcome = required(form.outcome, 800, '实际结果')
+  } else if ((['waiting', 'active'].includes(item.status) && action === 'close') ||
+      (item.status !== 'closed' && action === 'shelve')) {
+    if (item.status === 'active' && form.speech) saveSpeech(result, required(form.speech, 1200, '实际发送的话'))
+    result.outcome = action === 'shelve' ? '暂时搁置' : required(form.outcome, 800, '实际结果')
+    result.review = { used: text(form.used, 300), counterpart: text(form.counterpart, 500) }
+    result.closedFrom = item.status
     result.status = 'closed'
   } else if (item.status === 'closed' && action === 'reopen') {
-    result.status = 'active'
+    result.status = item.closedFrom || 'active'
+    result.closedFrom = ''
+    result.outcome = ''
+    result.review = null
   } else {
     throw new Error('状态已变化，请刷新')
   }
@@ -129,6 +201,6 @@ function change(item, action, form, useTemplate = true) {
 }
 
 // 只展示约定的业务提示，旧服务和第三方异常不能把排障信息带到页面上。
-const safeCaseMessage = /^(?:不支持此操作|状态已变化，请刷新|事项已更新，请返回列表重新打开|事项不存在|每件事最多记录 40 轮|当前状态无法重新拆局|当前暂未开通智能拆局|请先确认使用说明|版本已更新，请重新进入小程序|服务暂时不可用，请稍后再试|马哥还在处理上一条，请稍后再试|今日深度拆局次数已用完，已保留当前方案|马哥暂时没响应，已保留原方案|马哥暂时没响应，已保留你填的内容，请重试|请从当前小程序打开|服务正在准备中，请稍后再试|服务开小差了，请稍后再试|请检查(?:事情描述|沟通目标|已确认事实|目标|实际发送的话|对方回复|实际结果)（1–(?:300|800|1000|1200|1500)字）)$/
+const safeCaseMessage = /^(?:资料已变化，请刷新后再操作|已记录这条关系|请检查日程起止时间|请填写名称|资料空间已满，请先整理旧记录|请先选目标并核对待确认事实|请检查填写内容或长度|这句暂无本地改写，请直接编辑|请填写事情标题|不支持此操作|状态已变化，请刷新|事项已更新，请返回列表重新打开|事项不存在|每件事最多记录 40 轮|当前状态无法重新拆局|当前暂未开通智能拆局|请先确认使用说明|版本已更新，请重新进入小程序|服务暂时不可用，请稍后再试|马哥还在处理上一条，请稍后再试|今日深度拆局次数已用完，已保留当前方案|马哥暂时没响应，已保留原方案|马哥暂时没响应，已保留你填的内容，请重试|请从当前小程序打开|服务正在准备中，请稍后再试|服务开小差了，请稍后再试|请检查(?:问题|要求|事情描述|沟通目标|已确认事实|目标|实际发送的话|对方回复|实际结果)（1–(?:300|800|1000|1200|1500)字）)$/
 
-module.exports = { safeCaseMessage, labels, draft, create, plan, goalOptions, change }
+module.exports = { safeCaseMessage, labels, ready, answer, replaceAdvice, draft, create, plan, goalOptions, change }

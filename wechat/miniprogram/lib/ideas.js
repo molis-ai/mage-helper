@@ -1,9 +1,10 @@
-// From app/src-tauri/src/domain/mod.rs::default_ideas.
+// 由 wechat/sync.cjs 生成，修改桌面原稿后重新同步。
 module.exports = [
   {
     "id": "idea-upward-brief",
     "title": "向上三句汇报",
     "body": "结论一句 → 风险一句 → 要什么一句。不讲过程。",
+    "prefill": "我要给老板汇报一件事，对方可能只给我 30 秒：",
     "scene": "向上同步 / 短会",
     "signal": "对方只给很短窗口",
     "steps": [
@@ -27,6 +28,7 @@ module.exports = [
     "id": "idea-pushback",
     "title": "温和顶回去",
     "body": "先对齐目标，再给边界与替代方案，避免硬怼。",
+    "prefill": "对方压过来一个不合理请求，我需要温和但坚定地顶回去：",
     "scene": "被加塞 / 被压",
     "signal": "请求超出能力或优先级",
     "steps": [
@@ -52,6 +54,7 @@ module.exports = [
     "id": "idea-align-intent",
     "title": "先问真实意图",
     "body": "对方要的可能不是表面那句话。用确认式提问摸底。",
+    "prefill": "同事/老板提了个需求，我怀疑表面诉求不是真意图：",
     "scene": "需求含糊 / 多目标",
     "signal": "对方说法前后不一或过宽",
     "steps": [
@@ -76,6 +79,7 @@ module.exports = [
     "id": "idea-meeting-open",
     "title": "会前开场结论",
     "body": "先抛结论与决策点，再补背景，别从流水账讲起。",
+    "prefill": "马上有一场会，我需要准备开场结论与可能被问点：",
     "scene": "会前准备",
     "signal": "会议主题模糊或参会人多",
     "steps": [
@@ -101,6 +105,7 @@ module.exports = [
     "id": "idea-followup",
     "title": "跟进不刷存在感",
     "body": "超时跟进：进度 + 卡点 + 需要对方拍板的一点。",
+    "prefill": "我发过消息对方一直没回，需要跟进又不显得催：",
     "scene": "等待回应超时",
     "signal": "已发出去但沉默过久",
     "steps": [
@@ -125,6 +130,7 @@ module.exports = [
     "id": "idea-delegate-down",
     "title": "给下属派活不甩锅",
     "body": "目标 + 边界 + 检查点三件套；不微观管理，也不当甩手掌柜。",
+    "prefill": "我要把一件事交给下属，又怕对方理解偏或拖：",
     "scene": "向下布置",
     "signal": "任务要落人",
     "steps": [
@@ -149,6 +155,7 @@ module.exports = [
     "id": "idea-1on1-feedback",
     "title": "1:1 给反馈不伤人",
     "body": "事实 → 影响 → 请求；对事不对人，给可改的下一步。",
+    "prefill": "下属最近表现有问题，我要在 1:1 里说清楚又不打垮对方：",
     "scene": "绩效沟通",
     "signal": "要给建设性批评",
     "steps": [
@@ -173,6 +180,7 @@ module.exports = [
     "id": "idea-cross-team-block",
     "title": "跨团队卡点升级",
     "body": "先对齐共同目标，再列双方依赖与截止日期，必要时上升决策人。",
+    "prefill": "跨团队协作卡住了，对方不回/不认依赖，我要推动：",
     "scene": "跨组协作",
     "signal": "依赖方不动",
     "steps": [
@@ -197,6 +205,7 @@ module.exports = [
     "id": "idea-client-scope",
     "title": "客户加需求先收口",
     "body": "确认范围变更 → 影响排期/成本 → 书面确认；不口头答应。",
+    "prefill": "客户临时加需求，我怕答应了背锅：",
     "scene": "客户变更",
     "signal": "范围在漂",
     "steps": [
@@ -222,6 +231,7 @@ module.exports = [
     "id": "idea-challenged",
     "title": "被质疑时稳住场",
     "body": "先接住情绪与事实，再给数据/边界，最后给可验证下一步。",
+    "prefill": "会上/聊天里被质疑方案不靠谱，我需要稳住：",
     "scene": "被挑战",
     "signal": "权威或方案被打",
     "steps": [
@@ -248,6 +258,7 @@ module.exports = [
     "id": "idea-blame-shift",
     "title": "被甩锅时留痕脱身",
     "body": "时间线 + 当时共识 + 你的动作；对事不对人，要书面闭环。",
+    "prefill": "出了问题有人把锅甩给我，我需要说清楚又不撕破脸：",
     "scene": "责任边界",
     "signal": "背锅风险",
     "steps": [
@@ -274,6 +285,7 @@ module.exports = [
     "id": "idea-decide-fast",
     "title": "信息不全也要拍板",
     "body": "标假设 → 给可逆/不可逆 → 选默认路径并设回顾点。",
+    "prefill": "信息不全但必须今天给决策，我怕拍错：",
     "scene": "高压决策",
     "signal": "等不齐信息",
     "steps": [
@@ -298,6 +310,7 @@ module.exports = [
     "id": "idea-write-trace",
     "title": "会后三行纪要",
     "body": "决议 / 负责人 / 截止；当天发出，胜过长篇会议记录。",
+    "prefill": "会开完了没人记得结论，我要快速留痕：",
     "scene": "会后同步",
     "signal": "口头决议易蒸发",
     "steps": [
@@ -324,6 +337,7 @@ module.exports = [
     "id": "idea-emotion-cool",
     "title": "情绪上头先降温",
     "body": "停 10 分钟 → 写三句事实 → 再回；不当场回击。",
+    "prefill": "刚被怼得很火，又必须回复，我怕说砸：",
     "scene": "情绪管理",
     "signal": "想立刻回怼",
     "steps": [
@@ -350,6 +364,7 @@ module.exports = [
     "id": "idea-say-no-soft",
     "title": "软拒绝仍给出路",
     "body": "肯定关系 → 说明约束 → 给替代时间/方案。",
+    "prefill": "同事要我帮忙但我实在排不开，需要拒绝：",
     "scene": "边界",
     "signal": "不好意思说不",
     "steps": [
@@ -373,6 +388,7 @@ module.exports = [
     "id": "idea-conflict-mediate",
     "title": "两边撕起来怎么劝",
     "body": "分开听 → 找共同目标 → 只谈可改行为与规则。",
+    "prefill": "两个同事/组在撕，我夹在中间要推动和解：",
     "scene": "冲突调解",
     "signal": "关系与进度双伤",
     "steps": [
@@ -399,6 +415,7 @@ module.exports = [
     "id": "idea-status-update",
     "title": "周报不注水",
     "body": "完成 / 风险 / 需要帮助；数字优先，形容词靠边。",
+    "prefill": "又到写周报/同步进度，怕写成流水账：",
     "scene": "周期同步",
     "signal": "要交周报",
     "steps": [
@@ -424,6 +441,7 @@ module.exports = [
     "id": "idea-unclear-ask",
     "title": "开口前先写清问题",
     "body": "背景一句 + 问题一句 + 你需要的决策类型；降低对方回复成本。",
+    "prefill": "我有事要问人，但自己也没想清，怕问糊：",
     "scene": "提问设计",
     "signal": "问题说不清",
     "steps": [
@@ -446,4 +464,4 @@ module.exports = [
       "目标不清"
     ]
   }
-];
+]

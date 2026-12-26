@@ -1,14 +1,11 @@
 <import src="../../lib/list.wxml"/>
 <view class="screen">
-  <view class="row">
-    <view class="brand">
-      <image src="/assets/mage.jpg" mode="aspectFill" class="avatar"/>
-      <view>
-        <view>马哥的馊主意</view>
-        <view class="hint">职场沟通救急军师</view>
-      </view>
+  <view class="row intro">
+    <view class="grow">
+      <view class="title">这句话，怎么回？</view>
+      <navigator class="sub" url="/pages/profile/index">马哥的馊主意 · {{profileTag}} ›</navigator>
     </view>
-    <navigator class="profile-pill" url="/pages/profile/index">{{profileTag}} ›</navigator>
+    <image class="guide" mode="aspectFill" src="/assets/wink.jpg"/>
   </view>
 
   <view wx:if="{{error}}" class="alert gap">
@@ -16,13 +13,16 @@
     <text class="link" bindtap="retry">重试连接</text>
   </view>
 
-  <view class="hero">
-    <view class="row-start"><text class="title">这回，怎么回？</text><text class="sticker">3 分钟抄到话</text></view>
-  </view>
-
+  <navigator wx:if="{{!hasInput && recent.length}}" class="resume" url="/pages/detail/index?id={{recent[0]._id}}">
+    <view class="grow">
+      <view class="hint">{{recent[0].status === 'waiting' ? '对方回了吗？' : recent[0].status === 'draft' ? '继续核对' : '接着改上次的回复'}}</view>
+      <view class="headline ellipsis">{{recent[0].title}}</view>
+    </view>
+    <text class="slot-arrow">›</text>
+  </navigator>
   <view class="board">
     <view class="row">
-      <text class="headline">发生了什么？</text>
+      <text class="headline">对方说了什么</text>
       <view class="row-start import-tools">
         <button class="chip mini action-chip scan" bindtap="scan" disabled="{{busy}}">导入截图</button>
         <button class="chip mini action-chip" bindtap="pasteInput" disabled="{{busy}}">粘贴</button>
@@ -30,13 +30,14 @@
     </view>
     <textarea
       class="raw"
-      placeholder="直接描述情况，或粘贴聊天、导入微信截图。你也可以在对话后补充自己的想法。"
+      placeholder="贴一句原话，或者说说刚才发生了什么…"
       maxlength="1500"
       value="{{inputText}}"
       data-key="input"
       bindinput="field"
       disabled="{{busy}}"
     />
+    <view class="hint gap-xs" wx:if="{{mode === 'cloud'}}">导入截图会把整张图片交给模型识别，请先遮挡隐私。</view>
     <view class="row">
       <button class="ctx-toggle" bindtap="toggleContext" hover-class="btn-hover">
         <text wx:if="{{contextOpen}}">− 收起背景</text>
@@ -49,6 +50,10 @@
     </view>
 
     <view wx:if="{{contextOpen}}">
+      <view class="slot">
+        <view class="grow hint">聊天记录 · TXT 或 JSON，支持飞书、Slack、Telegram 文字</view>
+        <button class="chip" bindtap="file" disabled="{{busy}}">从微信选文件</button>
+      </view>
       <view class="ctx-box">
         <text class="ctx-badge">沟通对象</text>
         <input class="ctx-input" placeholder="对方的身份或称呼" maxlength="40" data-key="person" bindfocus="suggest" value="{{person}}" bindinput="field" disabled="{{busy}}"/>
@@ -67,16 +72,27 @@
       </view>
     </view>
 
+    <block wx:if="{{hasInput}}">
+      <block wx:for="{{recent}}" wx:key="_id">
+        <view wx:if="{{item.status === 'waiting'}}" class="append-line" data-id="{{item._id}}" bindtap="attachReply">
+          <text class="grow ellipsis">接到「{{item.title}}」</text> 作为回复 ›
+        </view>
+      </block>
+    </block>
+    <view wx:if="{{eventId}}" class="row gap-sm"><text class="sticker">准备日程</text><text class="link" bindtap="clearMeeting">取消关联</text></view>
     <view class="row goal-heading">
       <view class="row-start">
-        <text class="headline">你想达到什么目的？</text>
-        <text class="label-req">必填</text>
+        <text class="headline">你想争取什么？</text>
+        <text wx:if="{{scene}}" class="sticker">{{scene}}</text>
       </view>
       <text wx:if="{{goalLen}}" class="hint">{{goalLen}} / 300</text>
     </view>
+    <view class="scene-picks" wx:if="{{scene}}">
+      <button wx:for="{{quickGoals}}" wx:key="goal" class="chip {{goalIndex === item.position ? 'active' : ''}}" bindtap="pickGoal" data-value="{{item.goal}}" disabled="{{busy}}">{{item.goal}}</button>
+    </view>
     <textarea
       class="field goal-input"
-      placeholder="写下期望的结果，或选一个目标再修改"
+      placeholder="自己写，或选一个再改"
       maxlength="300"
       value="{{goalText}}"
       data-key="goal"
@@ -100,20 +116,38 @@
       bindtap="create"
       loading="{{busy}}"
       disabled="{{busy}}"
-    >{{busy ? '马哥正在拆局…' : '救个急，先拆局 →'}}</button>
-    <view wx:if="{{mode === 'cloud'}}" class="hint gap-xs">发送内容仅用于生成建议，建议先隐去真实姓名与联系方式。</view>
+    >{{busy ? '马哥正在拆局…' : '帮我想一句'}}</button>
+    <view wx:if="{{mode === 'cloud'}}" class="hint gap-xs">云端保存事情，向模型发送内容仅用于生成建议，包含你的偏好。请先隐去敏感信息。</view>
+    <view wx:if="{{hasInput}}" class="quiet-action" bindtap="saveDraft">先记下来，稍后核对事实 ›</view>
   </view>
 
-  <view class="row section-head">
+  <block wx:if="{{!hasInput}}">
+    <view class="row section-head">
+      <text class="section-title">先抄个例句</text>
+      <text class="hint">不建档 · 每种两句</text>
+    </view>
+    <view class="examples">
+      <navigator wx:for="{{examples}}" wx:key="*this" class="example" url="/pages/play/index?s={{index}}">
+        <text>{{item}}</text><text class="tip-arrow">›</text>
+      </navigator>
+    </view>
+  </block>
+
+  <view class="row section-head" wx:if="{{recent.length && (hasInput || recent.length > 1)}}">
     <text class="section-title">待跟进的事</text>
     <navigator open-type="switchTab" url="/pages/things/index" class="link">全部事情 ›</navigator>
   </view>
-  <template is="rows" data="{{items: recent}}"/>
-  <view wx:if="{{!recent.length && !listLoading && !busy && !error}}" class="empty-box">
-    <view class="empty-title">暂无待跟进的事</view>
-    <view class="empty-sub">创建事情后，可以在这里继续跟进。</view>
-  </view>
-
+  <block wx:if="{{!hasInput}}">
+    <block wx:for="{{recent}}" wx:key="_id">
+    <navigator wx:if="{{index > 0}}" class="slot" url="/pages/detail/index?id={{item._id}}">
+      <text class="tag {{item.status}}">{{item.label}}</text>
+      <text class="grow ellipsis">{{item.title}}</text>
+      <text wx:if="{{item.overdue}}" class="wait-hint">超过一天</text>
+      <text class="slot-arrow">›</text>
+    </navigator>
+    </block>
+  </block>
+  <template wx:else is="rows" data="{{items: recent}}"/>
   <view class="hint gap" wx:if="{{mode === 'local' && !error}}">
     当前为离线体验，记录仅保存在这台手机上。
   </view>

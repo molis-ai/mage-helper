@@ -1,14 +1,22 @@
 const { safeCaseMessage, labels, create, change, plan } = require('./flow')
+const workspace = require('./workspace')
 const unverified = '未单独核实'
 const key = 'mage.demo.cases.v2'
 const storageMode = () => getApp().globalData.mode
 
 function local({ action, form, id, version, offset = 0, withSummary }) {
   const data = wx.getStorageSync(key) || { items: [], logs: {} }
+  if (action === 'book') return { book: data.book || workspace.empty() }
+  if (action === 'updateBook') {
+    if (form.caseId && !data.items.some(r => r._id === form.caseId)) throw Error('事情不存在')
+    data.book = workspace.update(data.book || workspace.empty(), version, form)
+    wx.setStorageSync(key, data)
+    return { book: data.book }
+  }
   if (action === 'list') {
     const list = data.items.sort((a, b) => b.updated - a.updated)
-    const brief = ({ _id, title, status, updated, person, project, goal, count }) =>
-      ({ _id, title, status, updated, person, project, goal, count })
+    const brief = ({ _id, title, status, updated, person, project, goal, count, eventId, sentAt }) =>
+      ({ _id, title, status, updated, person, project, goal, count, eventId, sentAt })
     const items = list.slice(offset, offset + 50).map(brief)
     if (withSummary && !offset) {
       const extra = []
@@ -25,7 +33,7 @@ function local({ action, form, id, version, offset = 0, withSummary }) {
     return { items }
   }
   let item
-  if (action === 'create') {
+  if (action === 'create' || action === 'capture') {
     item = { ...create(form), _id: Date.now().toString(36) + Math.random().toString(36).slice(2) }
     data.items.push(item)
     data.logs[item._id] = []
@@ -37,6 +45,8 @@ function local({ action, form, id, version, offset = 0, withSummary }) {
     if (action === 'delete') {
       data.items = data.items.filter(row => row._id !== id)
       delete data.logs[id]
+      const detached = workspace.detach(data.book, id)
+      if (detached) data.book = detached
       wx.setStorageSync(key, data)
       return { deleted: true }
     }
@@ -50,11 +60,17 @@ function local({ action, form, id, version, offset = 0, withSummary }) {
 }
 
 async function request(data, mode = storageMode()) {
-  const writes = ['create', 'confirm', 'sent', 'reply', 'close', 'reopen', 'delete', 'ai'].includes(data.action)
+  if (data.action === 'updateBook') {
+    const app = getApp()
+    app.bookWrites = (app.bookWrites || 0) + 1
+    try { return await execute(data, mode) } finally { app.bookWrites-- }
+  }
+  const writes = !['read', 'list', 'book', 'modelStatus', 'chatVision'].includes(data.action)
   if (!writes) return execute(data, mode)
   const app = getApp()
-  if (mode === 'cloud' && ['create', 'confirm', 'reply', 'ai'].includes(data.action)) {
+  if (mode === 'cloud' && ['create', 'confirm', 'reply', 'ai', 'ask', 'revise', 'compose'].includes(data.action)) {
     data = { ...data, aiConsent: true, profile: readProfile() }
+    if (data.action === 'create') data.reviewFacts = true
   }
   // 旧视图和在写入期间取得的快照都不能作为刷新或翻页的基准。
   app.caseWrites = (app.caseWrites || 0) + 1
@@ -72,7 +88,12 @@ async function request(data, mode = storageMode()) {
 
 // 成功响应也可能不完整，不能清空输入后才在页面里发现缺少事项。
 function validResult(action, result) {
+  if (action === 'modelStatus') return typeof result.ai === 'boolean' && typeof result.model === 'string'
   if (action === 'chatVision') return true // 识图模块单独校验气泡
+  if (action === 'book' || action === 'updateBook') {
+    const book = result.book
+    return book && Number.isSafeInteger(book.version) && ['people','projects','relations','events'].every(k => Array.isArray(book[k]))
+  }
   if (action === 'delete') return result.deleted === true
   if (action === 'list') {
     const rows = values => Array.isArray(values) && values.every(row => row && typeof row === 'object')
@@ -82,6 +103,19 @@ function validResult(action, result) {
 }
 
 async function execute(data, mode) {
+  if (mode !== 'cloud' || !data.aiConsent) return transport(data, mode)
+  const audit = require('./audit')
+  try {
+    const res = await transport(data, mode)
+    audit.record(data.action, res.item && res.item.advice && res.item.advice.quotaExhausted ? '额度用完' : '完成')
+    return res
+  } catch (error) {
+    audit.record(data.action, '未确认成功')
+    throw error
+  }
+}
+
+async function transport(data, mode) {
   if (mode === 'local') {
     try { return local(data) }
     catch (error) {
@@ -162,4 +196,4 @@ function readProfile() {
 function saveProfile(value) {
   wx.setStorageSync(profileKey, cleanProfile(value))
 }
-module.exports = { readProfile, saveProfile, request, storageMode, present, displayDate, notify, unverified }
+module.exports = { caseKey: key, readProfile, saveProfile, request, storageMode, present, displayDate, notify, unverified }

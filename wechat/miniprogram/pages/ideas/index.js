@@ -1,4 +1,4 @@
-const ideas = require('../../lib/ideas')
+const ideas = require('../../lib/ideas').map(({ prefill, ...row }) => row)
 const { notify } = require('../../lib/store')
 
 const FAV_KEY = 'mage.demo.idea.favs.v1'
@@ -56,6 +56,14 @@ Page({
   },
   onShow() {
     const favIds = readFavIds()
+    const app = getApp()
+    if (app.openIdea) {
+      const id = app.openIdea
+      app.openIdea = null
+      this.applyFilter({ term: '', who: '', what: '', situation: '', favOnly: false, expanded: id, favIds, favMap: toFavMap(favIds), favCount: favIds.length })
+      wx.nextTick(() => wx.pageScrollTo({ selector: '#' + id, duration: 180 }))
+      return
+    }
     if (favIds.length === this.data.favIds.length && favIds.every((id, i) => id === this.data.favIds[i])) return
     this.applyFilter({ favIds, favMap: toFavMap(favIds), favCount: favIds.length })
   },

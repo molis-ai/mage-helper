@@ -208,3 +208,8 @@ button.sheet-cancel {
 .speech-heading { flex-wrap: wrap; gap: 12rpx; }
 .speech-heading .row-start:last-child { margin-left: auto; }
 .restore-speech { margin-right: 16rpx; }
+.target { margin-top: 18rpx; padding-left: 16rpx; border-left: 8rpx solid #ffc933; font-size: 27rpx; font-weight: 700; gap: 18rpx; }
+.target .link { flex-shrink: 0; }
+.sheet-base { max-height: 86vh; overflow-y: auto; }
+.page-title { font-size: 37rpx; }
+.speech-textarea { min-height: 142rpx; font-size: 31rpx; }

@@ -1,0 +1,65 @@
+<view class="screen" wx:if="{{loaded}}">
+  <view class="headline">当时的情况</view>
+  <view class="judge-box copy">{{input}}</view>
+  <block wx:if="{{!limited}}">
+    <view class="label">事情标题</view>
+    <input class="field" value="{{title}}" data-key="title" bindinput="field" maxlength="80" disabled="{{busy}}"/>
+    <view class="row section-head">
+      <text class="section-title">先保住什么？</text>
+      <picker range="{{scenes}}" bindchange="scene" disabled="{{busy}}"><text class="link">{{scene || '选场景'}} ▾</text></picker>
+    </view>
+    <view class="chip-row">
+      <button wx:for="{{goals}}" wx:key="*this" class="chip {{goal === item ? 'active' : ''}}" bindtap="select" data-key="goal" data-value="{{item}}" disabled="{{busy}}">{{item}}</button>
+    </view>
+    <textarea class="field short" maxlength="300" value="{{goal}}" placeholder="也可以直接写下要争取的结果" data-key="goal" bindinput="field" disabled="{{busy}}"/>
+    <view class="row section-head"><text class="section-title">哪些已经确定？</text><text class="hint">{{pending}} 条待确认</text></view>
+    <view class="hint" wx:if="{{pending}}">把问题改成核实后的答案，再切换状态。</view>
+    <view class="card" wx:for="{{evidence}}" wx:key="key">
+      <view class="row">
+        <picker range="{{statuses}}" bindchange="status" data-index="{{index}}" disabled="{{busy}}">
+          <text class="link">{{item.status}} ▾</text>
+        </picker>
+        <button class="chip" bindtap="remove" data-key="evidence" data-index="{{index}}" disabled="{{busy}}">删除</button>
+      </view>
+      <textarea class="field short gap-sm" value="{{item.text}}" data-key="evidence[{{index}}].text" maxlength="500" bindinput="field" disabled="{{busy}}"/>
+    </view>
+    <view class="card">
+      <view class="chip-row">
+        <button wx:for="{{statuses}}" wx:key="*this" class="chip {{newStatus === item ? 'active' : ''}}" data-key="newStatus" data-value="{{item}}" bindtap="select" disabled="{{busy}}">{{item}}</button>
+      </view>
+      <textarea class="field short" value="{{newText}}" data-key="newText" placeholder="写一条事实，或标出拿不准的地方" maxlength="500" bindinput="field" disabled="{{busy}}"/>
+      <button class="ghost gap-sm" bindtap="addFact" disabled="{{busy}}">＋ 加入依据</button>
+    </view>
+    <view class="slot" bindtap="more">
+      <text class="headline grow">背景、备注和材料</text>
+      <text class="link">{{more ? '收起' : '补充'}} {{more ? '−' : '＋'}}</text>
+    </view>
+    <block wx:if="{{more}}">
+    <view class="label">对象、项目和参考方法</view>
+    <input class="field" value="{{person}}" data-key="person" maxlength="40" placeholder="对方的称呼" bindinput="field" disabled="{{busy}}"/>
+    <input class="field gap-sm" value="{{project}}" data-key="project" maxlength="60" placeholder="相关项目" bindinput="field" disabled="{{busy}}"/>
+    <picker range="{{references}}" bindchange="chooseIdea" disabled="{{busy}}"><view class="slot"><text class="link">{{idea || '从主意库选一条'}} ▾</text></view></picker>
+    </block>
+  </block>
+  <block wx:if="{{more || limited}}">
+  <view class="label">我的判断和备注</view>
+  <textarea class="field short" maxlength="1000" value="{{notes}}" data-key="notes" bindinput="field" placeholder="自己的顾虑、底线，或下次注意的事" disabled="{{busy}}"/>
+  <view class="label">材料 · {{materials.length}} / 10</view>
+  <view wx:for="{{materials}}" wx:key="key" class="slot">
+    <textarea class="field short grow" value="{{item.text}}" maxlength="1500" data-key="materials[{{index}}].text" bindinput="field" disabled="{{busy}}"/>
+    <button class="chip" bindtap="remove" data-key="materials" data-index="{{index}}" disabled="{{busy}}">删除</button>
+  </view>
+  <textarea class="field short" maxlength="1500" value="{{material}}" data-key="material" placeholder="贴一段沟通记录或补充说明" bindinput="field" disabled="{{busy}}"/>
+  <view wx:if="{{cloud}}" class="hint gap-xs">选图后整张图片会交给模型识别，请先遮挡隐私。</view>
+  <view class="inline-tools gap-sm">
+    <button class="chip" bindtap="scan" disabled="{{busy}}">导入截图</button>
+    <button class="chip" bindtap="file" disabled="{{busy}}">选文件</button>
+    <button class="chip" bindtap="addMaterial" disabled="{{busy}}">＋ 加入材料</button>
+  </view>
+  </block>
+  <view wx:if="{{cloud}}" class="hint gap">保存至云端。出方案时，描述、依据、材料、备注、偏好与最近对话将发给模型。</view>
+  <view wx:if="{{error}}" class="alert gap">{{error}}</view>
+  <view wx:if="{{pending}}" class="caution-bar">点待确认项切换状态。无法确定的内容可以标成推测。</view>
+  <button wx:if="{{!limited}}" class="primary gap" data-action="compose" bindtap="save" loading="{{busy}}" disabled="{{busy || pending || !goal}}">核对好了，出方案</button>
+  <button class="secondary gap" data-action="align" bindtap="save" disabled="{{busy}}">{{limited ? '保存备注和材料' : '保存为待确认'}}</button>
+</view>

@@ -1,0 +1,364 @@
+// 用真实 Page、存储入口和手写期望串起两份客户端与 PC 的关键动线。
+const assert = require('node:assert/strict')
+const { EventEmitter } = require('node:events')
+let app,
+  definition,
+  nav,
+  clipboard,
+  modal,
+  failWrite = false
+const storage = new Map()
+global.App = (a) => {
+  app = a
+}
+global.Page = (page) => {
+  definition = page
+}
+global.getApp = () => app
+global.wx = {
+  getStorageSync: (key) => structuredClone(storage.get(key)),
+  setStorageSync(key, value) {
+    if (failWrite) throw Error('quota')
+    storage.set(key, structuredClone(value))
+  },
+  removeStorageSync: (key) => storage.delete(key),
+  showModal(options) {
+    modal = options
+  },
+  showToast() {},
+  pageScrollTo() {},
+  setClipboardData(options) {
+    clipboard = options.data
+    options.success?.()
+  },
+  navigateTo(options) {
+    nav = options
+  },
+  navigateBack() {},
+  switchTab(options) {
+    nav = options
+  },
+  nextTick: (f) => f(),
+  cloud: {
+    callFunction() {
+      assert.fail('unexpected network')
+    }
+  }
+}
+require('../miniprogram/app')
+app.globalData.mode = 'local'
+const { request, caseKey } = require('../miniprogram/lib/store')
+const { getBook, changeBook } = require('../miniprogram/lib/records')
+const { backup, importLegacy } = require('../miniprogram/lib/archive')
+const { parseMessages } = require('../miniprogram/lib/messages')
+const { calendar, day, stamp, move } = require('../miniprogram/lib/dates')
+const { lookup } = require('../miniprogram/lib/engine')
+const tick = () => new Promise((resolve) => setImmediate(resolve))
+const event = (dataset, value) => ({ currentTarget: { dataset }, detail: { value } })
+const field = (page, key, value) => page.field(event({ key }, value))
+const defs = {}
+function page(name, channel) {
+  if (!defs[name]) {
+    require('../miniprogram/pages/' + name + '/index')
+    defs[name] = definition
+  }
+  const def = defs[name]
+  return {
+    ...def,
+    data: structuredClone(def.data),
+    getOpenerEventChannel: () => channel,
+    setData(patch) {
+      for (const [key, v] of Object.entries(patch)) {
+        const parts = key.replace(/\[(\d+)\]/g, '.$1').split('.')
+        const last = parts.pop()
+        parts.reduce((obj, k) => obj[k], this.data)[last] = structuredClone(v)
+      }
+    }
+  }
+}
+
+async function main() {
+  const plays = require('../../app/src/lib/rescuePlays.json')
+  const { plan } = require('../miniprogram/lib/flow')
+  assert.equal(lookup('[消息没回] 对方问会议谁负责').label, '消息没回')
+  const personal = { input: '原文保密，内部报价 3355 元', goal: '先看看' }
+  assert.equal(
+    plan({ ...personal, materials: ['临下班又加活'], goal: '不加班' }, '').speech,
+    plays[0].options[1].speech
+  )
+  assert.equal(
+    plan({ ...personal, goal: '我不想接' }, '').speech,
+    '这件事我现在没法接下来，先跟你说一声，免得耽误你后面的安排。'
+  )
+  assert.match(plan(personal, '没问题！').speech, /刚才确认/)
+  for (const reply of ['同意吗', '不同意', '同意，不过先等一下', '可以的？', '内部联系人小齐，报价 3355 元']) {
+    assert.equal(plan(personal, reply).speech, '收到。我再确认一下，接下来你最希望我先处理哪一部分？')
+  }
+  assert.equal(lookup('下班又要加活\n消息没回').label, '临时加活')
+  for (const [i, play] of plays.entries()) {
+    const sample = page('play')
+    sample.onLoad({ s: String(i), o: '0' })
+    sample.update('不要转发我的修改')
+    sample.start({ touches: [{ clientX: 200, clientY: 15 }] })
+    sample.end({ changedTouches: [{ clientX: 30, clientY: 17 }] })
+    assert.equal(sample.data.speech, play.options[1].speech)
+    sample.style(event({ tone: '短一点' }))
+    sample.copy()
+    assert.equal(clipboard, play.options[1].short)
+    sample.choose(0)
+    assert.equal(sample.data.speech, '不要转发我的修改')
+    assert.equal(sample.onShareAppMessage().path, '/pages/play/index?s=' + i + '&o=0')
+    assert(!JSON.stringify(sample.onShareAppMessage()).includes('修改'))
+  }
+  assert.equal(storage.has(caseKey), false)
+  assert.equal(parseMessages('{"event":{"message":{"content":"{\\"text\\":\\"飞书通知\\"}"}}}', true), '飞书通知')
+  assert.equal(parseMessages('{"result":[{"message":{"text":"一"}},{"message":{"text":"二"}}]}', true), '一\n二')
+  assert.equal(parseMessages('[{"user":"U001","text":"Slack 消息","token":"private"}]', true), 'Slack 消息')
+  assert.throws(() => parseMessages('{"secret":"token"}', true))
+  console.log('PASS: six public examples, per-goal edits, swipe, clipboard isolation and three message formats')
+
+  const desk = page('desk')
+  desk.onLoad()
+  await desk.onShow()
+  field(desk, 'input', '明天评审，有人让我临时加活。')
+  field(desk, 'person', '小齐')
+  field(desk, 'project', '望远镜')
+  desk.pickGoal(event({ value: '守住原排期' }))
+  desk.onHide()
+  const resumed = page('desk')
+  resumed.onLoad()
+  await resumed.onShow()
+  assert.equal(resumed.data.goal, '守住原排期')
+  await resumed.saveDraft()
+  const id = nav.url.split('=')[1]
+  let detail = page('detail')
+  detail.onLoad({ id })
+  assert.equal(detail.data.item.status, 'draft')
+  assert.equal(detail.data.item.goal, '守住原排期')
+  assert.equal(storage.has('mage.writing.v1.desk'), false)
+  function alignPage() {
+    detail.align()
+    const channel = new EventEmitter()
+    channel.on('saved', nav.events.saved)
+    const editor = page('align', channel)
+    editor.onLoad({ id })
+    nav.success({ eventChannel: channel })
+    return editor
+  }
+  let editor = alignPage()
+  field(editor, 'newText', '原定交付时间')
+  field(editor, 'newStatus', '待确认')
+  field(editor, 'material', '原话只有一句')
+  await editor.save(event({ action: 'align' }))
+  const draft = detail.data.item
+  assert.equal(draft.materials[0], '原话只有一句')
+  assert.equal(draft.status, 'draft')
+  const rejectAction = (action) =>
+    request({ action, id, form: { ...draft, speech: '不能抢跑', facts: '旧协议确认' }, version: draft.version })
+  for (const action of ['confirm', 'compose', 'sent']) await assert.rejects(rejectAction(action))
+  assert.equal((await request({ action: 'read', id })).item.version, draft.version)
+  editor = alignPage()
+  editor.status(event({ index: 0 }, 0))
+  field(editor, 'evidence[0].text', '周五交付')
+  field(editor, 'notes', '先核范围')
+  await editor.save(event({ action: 'compose' }))
+  assert.equal(detail.data.item.status, 'active')
+  assert.equal(detail.data.item.facts, '周五交付')
+  assert.equal(detail.data.speech, plays[0].options[1].speech)
+  field(detail, 'speech', '先保住本周约定')
+  await detail.run('edit')
+  assert.equal(detail.data.item.history[0], plays[0].options[1].speech)
+  detail.history(event({ index: 0 }))
+  await detail.run('edit')
+  assert.equal(detail.data.item.history[0], '先保住本周约定')
+  detail.history(event({ index: 0 }))
+  await detail.copy()
+  assert.equal(clipboard, '先保住本周约定')
+  assert.equal(detail.data.item.status, 'active')
+  detail.onUnload()
+  detail = page('detail')
+  detail.onLoad({ id })
+  await tick()
+  assert(detail.data.copied)
+  assert.equal(detail.data.speech, clipboard)
+  await detail.run('sent')
+  await detail.run('undo')
+  assert.equal(detail.data.item.status, 'active')
+  assert.equal(detail.data.speech, clipboard)
+  await detail.run('sent')
+  detail.openCloseSheet()
+  field(detail, 'outcome', '先告一段落')
+  await detail.run('close')
+  await detail.run('reopen')
+  assert.equal(detail.data.item.status, 'waiting')
+  field(detail, 'reply', '稍后再看看')
+  failWrite = true
+  await detail.run('reply')
+  assert.equal(detail.data.reply, '稍后再看看')
+  failWrite = false
+  await detail.run('reply')
+  assert.equal(detail.data.turns[0].speech, '先保住本周约定')
+  field(detail, 'question', '有什么风险？')
+  await detail.run('ask')
+  assert.equal(detail.data.item.questions[0].answer, detail.data.item.advice.caution)
+  assert.equal(detail.data.speech, plays[0].follow)
+  detail.showCard()
+  assert(!JSON.stringify(detail.data.preview).includes('明天评审'))
+  detail.changeTier()
+  assert(detail.data.preview.fields[0].text.includes('明天评审'))
+  detail.approveCard()
+  detail.toggleSection(event({ index: 0 }))
+  assert.equal(detail.data.approved, false)
+  detail.approveCard()
+  await detail.exportCard(event({ type: 'copy' }))
+  assert(!clipboard.includes('明天评审'))
+  assert(clipboard.includes('Molis AI'))
+  console.log(
+    'PASS: draft recovery, evidence gate, material, edit history, explicit send/undo, close/reopen, storage failure, reply and share'
+  )
+
+  const lib = page('library')
+  lib.onLoad({ caseId: id })
+  await lib.onShow()
+  await lib.edit()
+  assert.equal(lib.data.values.name, '小齐')
+  field(lib, 'values.role', '同事')
+  await lib.save()
+  const person = lib.data.items[0]
+  assert.equal(person.linked, true)
+  lib.tab(event({ type: 'projects' }))
+  await lib.edit()
+  field(lib, 'values.risks', '评审人出差')
+  await lib.save()
+  const before = await getBook()
+  const writes = await Promise.allSettled(
+    ['小明', '小白'].map((name, i) =>
+      changeBook(before, {
+        type: 'people',
+        id: 'member' + i,
+        op: 'save',
+        values: { name }
+      })
+    )
+  )
+  assert.equal(writes.filter((w) => w.status === 'fulfilled').length, 1)
+  assert.match(writes[1].reason.message, /资料已变化/)
+  const profile = page('library')
+  profile.onLoad({ id: person.id })
+  await profile.onShow()
+  assert.equal(profile.data.related[0].title, draft.title)
+  profile.editRelation(event({}))
+  field(profile, 'relation.note', '每周同步')
+  await profile.saveRelation()
+  assert.equal(profile.data.edges[0].target, '小明')
+  await assert.rejects(
+    changeBook(await getBook(), {
+      op: 'save',
+      type: 'relations',
+      id: 'invalid',
+      values: { from: person.id, to: person.id, kind: '平级' }
+    })
+  )
+  profile.remove()
+  modal.success({ confirm: false })
+  assert.equal((await getBook()).people.length, 2)
+  profile.remove()
+  modal.success({ confirm: true })
+  await tick()
+  assert.equal((await getBook()).relations.length, 0)
+  const cal = page('calendar')
+  cal.onLoad()
+  await cal.onShow()
+  cal.edit(event({}))
+  field(cal, 'name', '材料评审')
+  field(cal, 'startDate', '2028-02-29')
+  field(cal, 'endDate', '2028-02-29')
+  field(cal, 'startTime', '11:00')
+  field(cal, 'endTime', '10:30')
+  await cal.save()
+  assert(cal.data.editing)
+  assert.match(cal.data.error, /起止时间/)
+  field(cal, 'endTime', '12:00')
+  await cal.save()
+  assert.equal(cal.data.editing, false)
+  assert.equal(cal.data.events.length, 1)
+  const ev = cal.data.events[0]
+  const eventTap = event({ id: ev.id })
+  let phoneRequest,
+    phoneCalls = 0
+  wx.addPhoneCalendar = (options) => {
+    phoneRequest = options
+    phoneCalls++
+  }
+  cal.phone(eventTap)
+  cal.phone(eventTap)
+  assert.equal(phoneCalls, 1)
+  assert.equal(phoneRequest.title, '材料评审')
+  assert.equal(phoneRequest.startTime, stamp(cal.data.date, '11:00') / 1000)
+  assert.equal(Number(phoneRequest.endTime), stamp(cal.data.date, '12:00') / 1000)
+  phoneRequest.fail({ errMsg: 'cancel' })
+  phoneRequest.complete()
+  assert.equal((await getBook()).events.length, 1)
+  cal.phone(eventTap)
+  assert.equal(phoneCalls, 2)
+  phoneRequest.success()
+  phoneRequest.complete()
+  delete wx.addPhoneCalendar
+  cal.prepare(eventTap)
+  const prep = page('desk')
+  prep.onLoad()
+  await prep.onShow()
+  assert.equal(prep.data.goal, '明确会议目标')
+  await prep.create()
+  const meetingId = nav.url.split('=')[1]
+  await cal.onShow()
+  cal.prepare(eventTap)
+  assert.equal(nav.url, '/pages/detail/index?id=' + meetingId)
+  const today = page('today')
+  await today.onShow()
+  assert.equal(today.data.risks[0].risk, '评审人出差')
+  assert(today.data.actions.some((row) => row._id === meetingId && row.action === '准备会议'))
+  assert.equal(day(stamp('2028-02-29')), '2028-02-29')
+  assert.equal(move('2028-02-29', 1), '2028-03-01')
+  assert.equal(calendar('2028-02-11', []).filter((r) => !r.other).length, 29)
+  const data = JSON.parse(await backup())
+  assert.equal(data.items.length, 2)
+  assert.equal(data.items.find((r) => r.item._id === id).turns[0].reply, '稍后再看看')
+  assert.equal(data.book.projects[0].caseIds[0], id)
+  await request({ action: 'delete', id, version: detail.data.item.version })
+  assert.deepEqual((await getBook()).projects[0].caseIds, [])
+  assert.equal(storage.get(caseKey).logs[id], undefined)
+  console.log(
+    'PASS: people, relations, project risk, case cleanup, concurrent writes, calendar, meeting reuse, today and backup'
+  )
+
+  const thread = {
+    id: 'abc',
+    updatedAt: Date.now(),
+    status: 'waiting',
+    pick: 0,
+    edits: { 0: '改过的回复' },
+    draft: { judge: '判断', step: '建议', slips: [{ goal: '保排期', speech: '初稿' }] },
+    turns: [
+      { who: 'them', text: '旧版起因' },
+      { who: 'mage', text: '批注' },
+      { who: 'me', text: '第一句' },
+      { who: 'them', text: '对方回复' },
+      { who: 'me', text: '改过的回复' }
+    ]
+  }
+  storage.set('threads.v1', [thread, { id: 'invalid' }])
+  assert.deepEqual(importLegacy(), { added: 1, skipped: 1 })
+  assert.deepEqual(importLegacy(), { added: 0, skipped: 1 })
+  const old = await request({ action: 'read', id: 'legacy_abc' })
+  assert.equal(old.turns[0].reply, '对方回复')
+  assert.equal(old.item.sent, '改过的回复')
+  assert.equal(storage.get('threads.v1')[0], thread)
+  app.globalData.mode = 'cloud'
+  assert.throws(importLegacy)
+  console.log('PASS: legacy waiting conversation, deduplication, invalid rows and no cross-mode import')
+}
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

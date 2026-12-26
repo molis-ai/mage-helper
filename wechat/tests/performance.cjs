@@ -15,7 +15,7 @@ global.wx = {
     }
   },
   getStorageSync(key) { return key.includes('favs') ? favorites.slice() : undefined },
-  setStorageSync(key, value) { favorites = value.slice() },
+  setStorageSync(key, value) { if (key.includes('favs')) favorites = value.slice() },
   stopPullDownRefresh() { stops++ },
   showToast() {},
   pageScrollTo() {},
@@ -1585,14 +1585,14 @@ async function clipboardAndClosing() {
   try {
     for (const invalid of ['  ', '长'.repeat(1201)]) {
       detail.data.speech = invalid
-      const ignored = detail.copyAndSend()
+      const ignored = detail.copy()
       assert(ignored instanceof Promise)
       await ignored
     }
     assert.equal(writes, 0)
     detail.data.speech = ' 第一稿 '
-    const first = detail.copyAndSend()
-    detail.copyAndSend()
+    const first = detail.copy()
+    detail.copy()
     detail.copy()
     assert.equal(writes, 1)
     assert.equal(clipboard.data, '第一稿')
@@ -1602,7 +1602,7 @@ async function clipboardAndClosing() {
     assert.equal(queue.length, 0)
     assert.equal(detail.data.speech, '第二稿')
     assert.match(notices.at(-1), /已修改/)
-    const late = detail.copyAndSend()
+    const late = detail.copy()
     detail.onHide()
     detail.onShow()
     clipboard.success()
@@ -1610,11 +1610,16 @@ async function clipboardAndClosing() {
     assert.equal(queue.length, 0)
     const write = wx.setClipboardData
     wx.setClipboardData = () => { throw Error('unavailable') }
-    await detail.copyAndSend()
+    await detail.copy()
     assert.match(notices.at(-1), /复制失败/)
     wx.setClipboardData = write
-    const failed = detail.copyAndSend()
+    const copied = detail.copy()
     clipboard.success()
+    await copied
+    assert.equal(queue.length, 0)
+    assert.equal(detail.data.copied, true)
+    assert.equal(detail.data.item.status, 'active')
+    const failed = detail.submit(event({ action: 'sent' }))
     const req = queue.shift()
     assert.equal(req.data.action, 'sent')
     assert.equal(req.data.form.speech, '第二稿')
@@ -1635,7 +1640,7 @@ async function clipboardAndClosing() {
     assert.equal(detail.data.confirmSheet, 'delete')
     detail.hideConfirm()
     assert.equal(queue.length, 0)
-    const unloaded = detail.copyAndSend()
+    const unloaded = detail.copy()
     detail.onUnload()
     clipboard.success()
     await unloaded
@@ -1738,7 +1743,7 @@ async function detailSheets() {
 async function pageInteractions() {
   const { tabBar } = require('../miniprogram/app.json')
   assert(!tabBar.custom)
-  assert.deepEqual(tabBar.list.map(x => x.pagePath), ['pages/desk/index','pages/things/index','pages/ideas/index'])
+  assert.deepEqual(tabBar.list.map(x => x.pagePath), ['pages/desk/index','pages/things/index','pages/ideas/index','pages/today/index'])
   for (const tab of tabBar.list) {
     for (const icon of [tab.iconPath, tab.selectedIconPath]) require.resolve('../miniprogram/' + icon)
   }
@@ -1778,17 +1783,20 @@ async function pageInteractions() {
     assert.equal(detail.data.speech, '新稿')
     wx.setClipboardData = ({ data, success }) => { assert.equal(data, '新稿'); success() }
     detail.copy()
-    assert.equal(signals.at(-1), '已仅复制话术')
+    assert.equal(signals.at(-1), '已复制，发出后回来标记')
     wx.setClipboardData = ({ fail }) => fail()
-    detail.copyAndSend()
+    detail.copy()
     assert.equal(queue.length, 0)
     assert.match(signals.at(-1), /复制失败/)
     wx.setClipboardData = ({ data, success }) => { assert.equal(data, '新稿'); return success() }
-    const sent = detail.copyAndSend()
+    await detail.copy()
+    assert.equal(queue.length, 0)
+    assert.equal(detail.data.item.status, 'active')
+    const sent = detail.submit(event({ action: 'sent' }))
     take('sent')({ item: { ...row('unedited'), status: 'waiting', sent: '新稿' }, turns: [] })
     await sent
     assert.equal(detail.data.item.status, 'waiting')
-    assert.equal(signals.at(-1), '已复制话术，进入「等回复」')
+    assert.equal(signals.at(-1), '已标记发出，等对方回复')
     detail.onUnload()
     wx.setStorageSync = () => { throw Error('写入失败') }
     const ideas = open('ideas')

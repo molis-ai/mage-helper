@@ -9,11 +9,16 @@
     <navigator class="nav-primary-sm" hover-class="btn-hover" open-type="switchTab" url="/pages/desk/index">＋ 救个急</navigator>
   </view>
 
-  <view class="hint gap-xs">点进任意事项可继续对齐、抄话或贴对方回复</view>
+  <view class="tabs gap">
+    <view class="tab selected">事情</view>
+    <navigator class="tab" url="/pages/calendar/index">日历</navigator>
+    <navigator class="tab" url="/pages/library/index">人物</navigator>
+    <navigator class="tab" url="/pages/library/index?type=projects">项目</navigator>
+  </view>
 
   <template is="searchBox" data="{{term, placeholder: '搜索标题、目标、人物或项目…'}}"/>
 
-  <scroll-view scroll-x="true" class="filter-scroll" enable-flex="true">
+  <view class="status-filters">
     <view
       wx:for="{{filters}}"
       wx:key="*this"
@@ -24,7 +29,7 @@
       <text>{{item}}</text>
       <text class="filter-count">{{counts[index] || 0}}</text>
     </view>
-  </scroll-view>
+  </view>
 
   <template is="rows" data="{{items: items}}"/>
 

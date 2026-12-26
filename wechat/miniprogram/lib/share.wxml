@@ -1,0 +1,33 @@
+<template name="editor">
+      <view class="row">
+        <view class="row-start">
+          <text class="action-badge sm share">↗︎</text>
+          <text class="section-title">分享前，再看一眼</text>
+        </view>
+        <button class="sheet-cancel" bindtap="hideCard" disabled="{{busy || exporting}}">取消</button>
+      </view>
+      <view wx:if="{{personal}}" class="row gap-xs">
+        <text class="headline">{{preview.generic ? '概括版' : '保留细节'}}</text>
+        <text class="link" bindtap="changeTier">{{preview.generic ? '改用我的内容' : '回到概括版'}}</text>
+      </view>
+      <view class="hint gap-xs">请核对人名、公司和业务信息。分享带有 Molis AI 署名。</view>
+      <scroll-view scroll-y="true" class="share-scroll">
+        <view wx:for="{{preview.fields}}" wx:key="label" class="share-field">
+          <view class="label">{{item.label}}<text class="link-muted" data-index="{{index}}" bindtap="toggleSection">{{item.hidden ? '恢复' : '隐藏'}}</text></view>
+          <view wx:if="{{!item.hidden}}" class="{{index === 2 ? 'speech-paper' : 'share-box'}}">
+            <textarea class="share-text" auto-height="{{true}}" maxlength="{{item.limit}}" placeholder="留空将跳过这一段"
+              value="{{item.text}}" data-index="{{index}}" bindinput="editCard" disabled="{{busy || exporting}}" cursor-spacing="96"/>
+          </view>
+        </view>
+      </scroll-view>
+      <view class="row-start review-check" bindtap="approveCard">
+        <text class="check-icon {{approved ? 'checked' : ''}}">{{approved ? '✓' : ''}}</text>
+        <text>我已核对，确认没有隐私信息</text>
+      </view>
+      <view class="link gap-xs" wx:if="{{approved}}" data-type="preview" bindtap="exportCard">预览长图 ›</view>
+      <view class="pair">
+        <button class="secondary" disabled="{{!approved || busy || exporting}}" data-type="copy" bindtap="exportCard">复制分享文字</button>
+        <button class="primary" hover-class="btn-hover" disabled="{{!approved || busy || exporting}}" data-type="save" bindtap="exportCard">保存漫画长图</button>
+      </view>
+      <canvas id="poster" type="2d" class="poster-canvas"></canvas>
+</template>

@@ -36,6 +36,10 @@ Page({
     error: ''
   },
   onShow() {
+    if (getApp().waitingOnly) {
+      getApp().waitingOnly = false
+      this.filterItems({ filter: 3, term: '' })
+    }
     // 自动刷新保留未完成的恢复目标，主动下拉则从第一页开始。
     return this.load(false, false, this.reloadLimit)
   },
@@ -147,6 +151,7 @@ Page({
     const list = this.all || []
     const q = term.trim().toLowerCase()
     const counts = [0, 0, 0, 0, 0]
+    require('../../lib/badge').badge(list.map(row => ({ status: row.status, ...listTime(row) })), !(patch.more ?? this.data.more))
     const items = []
     const now = Date.now()
     for (const row of list) {

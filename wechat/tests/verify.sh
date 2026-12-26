@@ -3,7 +3,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 node setup.cjs
-for suite in ai-default demo performance chat-ocr ocr-transport cloud-chat flash-vision; do
+node sync.cjs --check
+for suite in ai-default mobile demo performance chat-ocr ocr-transport cloud-chat flash-vision; do
   echo "== $suite =="
   node "tests/$suite.cjs"
 done

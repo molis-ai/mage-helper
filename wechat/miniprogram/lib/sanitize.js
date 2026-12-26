@@ -11,7 +11,8 @@ const rules = [
 // 每次只扫描尚未被遮盖的片段，避免把占位符再次计入。
 function sanitize(item, speech) {
   const advice = item.advice || {}
-  const names = [[item.person, '某位同事/领导'], [item.project, '某项目']]
+  const names = [[item.person, '某位同事/领导'], [item.project, '某项目'],
+    [item.personHint, '某位同事/领导'], [item.projectHint, '某项目']]
     .filter(([name]) => typeof name === 'string' && name.trim())
     .sort((a, b) => b[0].length - a[0].length)
   const patterns = rules.concat(names.map(([name, label]) =>
@@ -46,7 +47,18 @@ function sanitize(item, speech) {
   return { fields, count }
 }
 
-function shareText(fields) {
-  return fields.filter(field => field.text.trim()).map(field => field.label + '\n' + field.text.trim()).join('\n\n')
+// 默认概括卡只使用公开情景，私人原话、手动改稿和模型复述都不参与。
+function generic(item) {
+  const { lookup, sceneFor } = require('./engine')
+  const scene = sceneFor(item.goal) || lookup(item.input || '')
+  const option = scene && (scene.options.find(o => o.goal === item.goal) || scene.options[0])
+  const input = scene ? scene.quote : '工作上碰到一件难回的事。'
+  const advice = scene ? { judge: scene.judge, caution: scene.step }
+    : { judge: '先对齐预期，再商量下一步。', caution: '不确定的事情先核实。' }
+  return { ...sanitize({ input, advice }, option ? option.speech : '我想先确认一下，你最希望先解决哪件事？'), generic: true }
 }
-module.exports = { sanitize, shareText }
+function shareText(fields) {
+  const body = fields.filter(field => field.text.trim()).map(field => field.label + '\n' + field.text.trim()).join('\n\n')
+  return body ? body + '\n\n马哥的馊主意 · Molis AI 出品 · molis.ai/work' : ''
+}
+module.exports = { sanitize, shareText, generic }

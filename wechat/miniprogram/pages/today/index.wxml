@@ -1,0 +1,65 @@
+<view class="screen">
+  <view class="row">
+    <text class="page-title">{{date || '今天'}}</text>
+    <navigator class="link" url="/pages/settings/index">设置与数据 ›</navigator>
+  </view>
+  <view class="tabs gap">
+    <navigator class="tab" url="/pages/calendar/index">日历</navigator>
+    <navigator class="tab" url="/pages/library/index">人物</navigator>
+    <navigator class="tab" url="/pages/library/index?type=projects">项目</navigator>
+    <navigator class="tab" url="/pages/profile/index">战场</navigator>
+  </view>
+  <view wx:if="{{error}}" class="alert gap" bindtap="refresh">{{error}} · 重新读取</view>
+  <view wx:elif="{{loading}}" class="sub gap">整理今天的安排…</view>
+  <block wx:else>
+    <view class="board day-book">
+      <view class="row">
+        <text class="section-title">今天该你动</text>
+        <navigator class="link" open-type="switchTab" url="/pages/desk/index">＋ 救个急</navigator>
+      </view>
+      <view wx:if="{{!actions.length}}" class="mage-bubble">
+        <image class="avatar-sm" src="/assets/guide.jpg"/>
+        <view class="bubble-body warm">{{waiting.length ? '轮到对方回话了。收到消息，点下面的事情接着聊。' : '眼下没有急事。下场会要定什么，提前想一句？'}}</view>
+      </view>
+      <navigator wx:for="{{actions}}" wx:key="_id" class="slot" url="/pages/detail/index?id={{item._id}}">
+        <text class="step-num">{{index+1}}</text>
+        <view class="grow"><view class="headline">{{item.title}}</view><view class="hint ellipsis">{{item.goal}}</view></view>
+        <text class="link">{{item.action}} ›</text>
+      </navigator>
+    </view>
+    <view class="row section-head">
+      <text class="section-title">未来三小时</text>
+      <navigator class="link" url="/pages/calendar/index">看日历 ›</navigator>
+    </view>
+    <view wx:if="{{!events.length}}" class="sub">小程序日历里暂无安排</view>
+    <navigator class="slot" wx:for="{{events}}" wx:key="id" url="/pages/calendar/index?date={{item.date}}">
+      <view class="grow"><view class="hint">{{item.time}}</view><view class="headline">{{item.name}}</view></view>
+      <text class="link">会前准备 ›</text>
+    </navigator>
+    <block wx:if="{{waiting.length}}">
+      <view class="row section-head"><text class="section-title">等回复 · {{waitCount}}</text><text class="link" bindtap="waits">看全部 ›</text></view>
+      <navigator class="slot" wx:for="{{waiting}}" wx:key="_id" url="/pages/detail/index?id={{item._id}}">
+        <view class="grow"><view class="headline">{{item.title}}</view><view class="hint">{{item.date}}</view></view>
+        <text wx:if="{{item.overdue}}" class="wait-hint">超过一天</text><text class="slot-arrow">›</text>
+      </navigator>
+    </block>
+    <block wx:if="{{candidates.length}}">
+      <view class="section-title section-head">待确认人物</view>
+      <navigator class="slot" wx:for="{{candidates}}" wx:key="_id" url="/pages/library/index?caseId={{item._id}}">
+        <view class="grow"><view class="headline">{{item.person || item.personHint}}</view><view class="hint ellipsis">{{item.title}}</view></view>
+        <text class="link">核对档案 ›</text>
+      </navigator>
+    </block>
+    <block wx:if="{{risks.length}}">
+      <view class="section-title section-head">项目提醒</view>
+      <navigator class="slot" wx:for="{{risks}}" wx:key="id" url="/pages/library/index?type=projects&id={{item.id}}">
+        <view class="grow"><view class="headline">{{item.name}}</view><view class="sub ellipsis">{{item.risk}}</view></view>
+        <text class="slot-arrow">›</text>
+      </navigator>
+    </block>
+    <view class="card paper-warm" bindtap="readIdea">
+      <view class="row"><text class="sticker">今日主意</text><text class="link">看做法 ›</text></view>
+      <view class="headline gap">{{idea.title}}</view><view class="sub gap-xs">{{idea.body}}</view>
+    </view>
+  </block>
+</view>

@@ -38,3 +38,17 @@ textarea.goal-input {
   font-size: 23rpx;
   font-weight: 600;
 }
+.intro { padding: 4rpx 6rpx 0; }
+.intro .sub { display: inline-block; padding: 10rpx 0; }
+.guide { width: 120rpx; height: 120rpx; border-radius: 50%; border: 3rpx solid #1c1410; transform: rotate(5deg); }
+.board { margin-top: 14rpx; }
+.board .raw { height: 152rpx; }
+textarea.goal-input { height: 80rpx; }
+.examples, .scene-picks { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14rpx; }
+.scene-picks { grid-template-columns: repeat(2,minmax(0,1fr)); margin: 10rpx 0 18rpx; }
+.scene-picks button.chip { width: 100%; font-size: 25rpx; height: 70rpx; }
+.example { display: flex; align-items: center; justify-content: space-between; padding: 18rpx 14rpx 18rpx 18rpx; background: #fff; border-bottom: 4rpx solid #eac98b; border-radius: 14rpx; font-weight: 700; font-size: 26rpx; }
+.tip-arrow { color: #98691b; }
+.append-line { display: flex; background: #e8f2fc; padding: 12rpx 16rpx; color: #21578f; font-size: 25rpx; margin-bottom: 14rpx; border-radius: 14rpx; }
+.resume { display: flex; align-items: center; gap: 20rpx; padding: 16rpx 22rpx; background: #fff1c2; margin: 14rpx 0 24rpx; border-radius: 14rpx; border-left: 8rpx solid #ffc933; }
+.resume .headline { font-size: 29rpx; }

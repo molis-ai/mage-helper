@@ -1,0 +1,3 @@
+.status-filters { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 6rpx; margin-top: 24rpx; }
+.status-filters .filter-pill { display: flex; flex-direction: column-reverse; justify-content: center; align-items: center; height: 98rpx; border-radius: 16rpx; padding: 0; margin: 0; gap: 2rpx; font-size: 23rpx; }
+.status-filters .filter-count { font-size: 29rpx; font-weight: 800; margin: 0; line-height: 1.15; }

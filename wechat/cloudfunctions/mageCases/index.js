@@ -9,6 +9,7 @@ function database() {
   if (!db) db = cloudApp().database()
   return db
 }
+const workspace = require('./workspace')
 const cases = 'mage_cases'
 const turns = 'mage_turns'
 const conflict = '事项已更新，请返回列表重新打开'
@@ -27,7 +28,7 @@ function publicItem(record) {
   return item
 }
 
-const listFields = { title: true, status: true, updated: true, person: true, project: true, goal: true, count: true }
+const listFields = { personHint: true, projectHint: true, eventId: true, sentAt: true, title: true, status: true, updated: true, person: true, project: true, goal: true, count: true }
 
 // 首批若大多是结案记录，只补查可能进入首页前三的状态。普通分页不受影响。
 async function olderCandidates(table, owner, page) {
@@ -44,9 +45,36 @@ async function olderCandidates(table, owner, page) {
   return pages.reduce((rows, result) => rows.concat(result.data.map(publicItem)), [])
 }
 
+function bookRef(db, owner) {
+  return db.collection('mage_workspace').doc(createId(owner, 'workspace'))
+}
+async function ownBook(ref, owner) {
+  const saved = await readDoc(ref)
+  if (saved && saved.owner !== owner) throw Error('不支持此操作')
+  return saved ? saved.book : workspace.empty()
+}
 async function execute(event, owner, legacyClient) {
+  if (event.action === 'modelStatus') {
+    const name = process.env.DEEPSEEK_MODEL
+    return { model: canUseAI(owner) && /^deepseek-[\w.-]{1,48}$/i.test(name) ? name : 'DeepSeek' }
+  }
+  if (event.action === 'book' || event.action === 'updateBook') {
+    const db = database()
+    if (event.action === 'book') return { book: await ownBook(bookRef(db, owner), owner) }
+    return db.runTransaction(async tx => {
+      const ref = bookRef(tx, owner)
+      const old = await ownBook(ref, owner)
+      const book = workspace.update(old, event.version, event.form)
+      if (event.form.caseId) {
+        const row = await readDoc(tx.collection(cases).doc(event.form.caseId))
+        if (!row || row.owner !== owner) throw Error('事项不存在')
+      }
+      await writeDoc(ref, { owner, book })
+      return { book }
+    })
+  }
   const { action, id, form = {}, version } = event
-  if (!['create', 'read', 'list', 'delete', 'confirm', 'sent', 'reply', 'close', 'reopen', 'ai'].includes(action)) {
+  if (!['capture', 'align', 'compose', 'notes', 'shelve', 'edit', 'undo', 'ask', 'revise', 'create', 'read', 'list', 'delete', 'confirm', 'sent', 'reply', 'close', 'reopen', 'ai'].includes(action)) {
     throw Error('不支持此操作')
   }
   const db = database()
@@ -65,6 +93,21 @@ async function execute(event, owner, legacyClient) {
       }
     }
     return { items }
+  }
+  if (action === 'capture') {
+    const key = createId(owner, event.requestId)
+    const record = { ...flow.draft(form), owner, updated: Date.now() }
+    const saved = await db.runTransaction(async tx => {
+      const ref = tx.collection(cases).doc(key)
+      const old = await readDoc(ref)
+      if (old) {
+        if (old.owner !== owner || old.input !== record.input || old.status !== 'draft') throw Error(conflict)
+        return old
+      }
+      await writeDoc(ref, record)
+      return record
+    })
+    return { item: publicItem({ ...saved, _id: key }), turns: [] }
   }
   if (action === 'create') {
     const record = { ...flow.create(form, legacyClient), owner, updated: Date.now() }
@@ -101,6 +144,9 @@ async function execute(event, owner, legacyClient) {
         const { data } = await child.get()
         if (!data || data.owner !== owner || data.caseId !== id) throw new Error(conflict)
       }
+      const refBook = bookRef(tx, owner)
+      const detached = workspace.detach(await ownBook(refBook, owner), id)
+      if (detached) await writeDoc(refBook, { owner, book: detached })
       for (const child of refs) await child.remove()
       await ref.remove()
     })
@@ -111,11 +157,11 @@ async function execute(event, owner, legacyClient) {
   // 轮次只追加。版本和轮数都匹配时，普通状态更新无需再读、再传已有历史。
   const incremental = event.knownTurns === current.count &&
     ['confirm', 'sent', 'reply', 'close', 'reopen'].includes(action)
-  const generates = !legacyClient && ['ai', 'confirm', 'reply'].includes(action)
-  if (action === 'ai' && current.status !== 'active') throw new Error('当前状态无法重新拆局')
+  const generates = !legacyClient && ['ai', 'confirm', 'reply', 'ask', 'revise', 'compose'].includes(action)
+  if (action === 'ai' && (current.status !== 'active' || !flow.ready(current))) throw new Error('当前状态无法重新拆局')
   const { result, turn } = action === 'ai'
     ? { result: { ...current, version: version + 1 } }
-    : flow.change(current, action, form, legacyClient)
+    : flow.change(current, action, form, !generates)
   const records = incremental ? [] : await history(owner, current)
   const save = async transaction => {
     result.updated = Date.now()

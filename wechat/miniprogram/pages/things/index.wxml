@@ -4,16 +4,21 @@
   <view class="row">
     <view class="row-start">
       <view class="page-title">我的事情</view>
-      <text class="sticker soft">{{counts[0] || 0}} 件</text>
+      <text class="sticker soft">{{counts[0] || 0}}{{more ? '+' : ''}} 件</text>
     </view>
     <navigator class="nav-primary-sm" hover-class="btn-hover" open-type="switchTab" url="/pages/desk/index">＋ 救个急</navigator>
   </view>
 
-  <view class="hint gap-xs">点进任意事项可继续对齐、抄话或贴对方回复</view>
+  <view class="tabs gap">
+    <view class="tab selected">事情</view>
+    <navigator class="tab" url="/pages/calendar/index">日历</navigator>
+    <navigator class="tab" url="/pages/library/index">人物</navigator>
+    <navigator class="tab" url="/pages/library/index?type=projects">项目</navigator>
+  </view>
 
   <template is="searchBox" data="{{term, placeholder: '搜索标题、目标、人物或项目…'}}"/>
 
-  <scroll-view scroll-x="true" class="filter-scroll" enable-flex="true">
+  <view class="status-filters">
     <view
       wx:for="{{filters}}"
       wx:key="*this"
@@ -22,9 +27,9 @@
       bindtap="select"
     >
       <text>{{item}}</text>
-      <text class="filter-count">{{counts[index] || 0}}</text>
+      <text class="filter-count">{{more && !counts[index] ? '…' : (counts[index] || 0) + (more ? '+' : '')}}</text>
     </view>
-  </scroll-view>
+  </view>
 
   <template is="rows" data="{{items: items}}"/>
 
@@ -32,8 +37,9 @@
   <view wx:elif="{{loading}}" class="empty-box">
     <view class="empty-sub">正在读取事情列表…</view>
   </view>
-  <view wx:elif="{{!items.length && !loadingMore}}" class="empty-box">
-    <block wx:if="{{counts[0] > 0}}">
+  <view wx:elif="{{refreshing && (term || filter)}}" class="hint gap">正在查找全部事情…</view>
+  <view wx:elif="{{!items.length && !loadingMore && !more}}" class="empty-box">
+    <block wx:if="{{counts[0] > 0 || term || filter}}">
       <view class="empty-title">当前筛选下没有匹配的事情</view>
       <view class="empty-sub">换个状态标签，或清空关键词看看。</view>
       <view class="empty-actions">

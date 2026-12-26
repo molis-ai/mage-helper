@@ -9,7 +9,7 @@ const byTime = (a, b) => b.updated - a.updated
 function listTime(row, now = Date.now()) {
   return {
     date: displayDate(row.updated, now),
-    overdue: row.status === 'waiting' && now - row.updated > 86400000
+    overdue: row.status === 'waiting' && now - (row.sentAt || row.updated) > 86400000
   }
 }
 

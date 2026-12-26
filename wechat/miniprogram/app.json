@@ -3,7 +3,13 @@
     "pages/desk/index",
     "pages/things/index",
     "pages/ideas/index",
+    "pages/today/index",
+    "pages/play/index",
     "pages/detail/index",
+    "pages/align/index",
+    "pages/library/index",
+    "pages/calendar/index",
+    "pages/settings/index",
     "pages/profile/index",
     "pages/chat-import/index"
   ],
@@ -36,6 +42,12 @@
         "text": "主意库",
         "iconPath": "assets/tabs/ideas.png",
         "selectedIconPath": "assets/tabs/ideas-active.png"
+      },
+      {
+        "pagePath": "pages/today/index",
+        "text": "今天",
+        "iconPath": "assets/tabs/today.png",
+        "selectedIconPath": "assets/tabs/today-active.png"
       }
     ]
   },

@@ -9,11 +9,19 @@ function draw(canvas, fields) {
     const lines = []
     let line = ''
     for (const ch of Array.from(field.text.trim())) {
-      if (ch === '\n' || ctx.measureText(line + ch).width > 778) {
+      if (ch === '\n') {
         lines.push(line)
         line = ''
+        continue
       }
-      if (ch !== '\n') line += ch
+      if (line && ctx.measureText(line + ch).width > 778) {
+        // 句末标点尽量跟着前一个字，别在新行单独落下一个句号。
+        const chars = Array.from(line)
+        const carry = chars.length > 1 && /[，。！？、；：）】」”]/.test(ch) ? chars.pop() : ''
+        lines.push(chars.join(''))
+        line = carry
+      }
+      line += ch
     }
     lines.push(line)
     return { label: field.label, lines, height: 126 + lines.length * 52 }
@@ -56,9 +64,12 @@ function draw(canvas, fields) {
     lines.forEach((line, i) => ctx.fillText(line, 86, y + 128 + 52 * i))
     y += height + 44
   })
+  ctx.font = 'bold 28px sans-serif'
+  ctx.fillStyle = '#62513f'
+  ctx.fillText('Molis AI 出品 · molis.ai/work', 52, height - 38)
 }
 
-function savePoster(page, fields) {
+function renderPoster(page, fields) {
   return new Promise((resolve, reject) => {
     page.createSelectorQuery().select('#poster').fields({ node: true }).exec(result => {
       try {
@@ -66,13 +77,16 @@ function savePoster(page, fields) {
         draw(canvas, fields)
         wx.canvasToTempFilePath({
           canvas, fileType: 'png', destWidth: canvas.width, destHeight: canvas.height,
-          success: ({ tempFilePath }) => wx.saveImageToPhotosAlbum({
-            filePath: tempFilePath, success: resolve, fail: reject
-          }),
+          success: ({ tempFilePath }) => resolve(tempFilePath),
           fail: reject
         }, page)
       } catch (err) { reject(err) }
     })
   })
 }
-module.exports = { savePoster, draw }
+async function savePoster(page, fields) {
+  const filePath = await renderPoster(page, fields)
+  if (page.gone || page.hidden) return
+  return new Promise((success, fail) => wx.saveImageToPhotosAlbum({ filePath, success, fail }))
+}
+module.exports = { savePoster, renderPoster, draw }

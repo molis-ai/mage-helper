@@ -1,0 +1,28 @@
+<import src="../../lib/share.wxml"/>
+<view wx:if="{{play}}" class="screen">
+  <view class="row"><text class="page-title">{{play.label}}</text><text class="hint">例句 · 不保存到事情</text></view>
+  <view class="quote">“{{play.quote}}”</view>
+  <view class="mage-bubble"><image src="/assets/think.jpg" class="avatar-sm"/><view class="bubble-body">{{play.judge}}</view></view>
+  <view class="board" bindtouchstart="start" bindtouchend="end">
+    <view class="tabs">
+      <view wx:for="{{play.options}}" wx:key="goal" class="tab {{index === pick ? 'selected' : ''}}" data-index="{{index}}" bindtap="select">{{item.goal}}</view>
+    </view>
+    <view class="speech-paper"><textarea class="speech-textarea" value="{{speech}}" maxlength="1200" auto-height="{{true}}" bindinput="edit" cursor-spacing="80"/></view>
+    <view class="inline-tools gap">
+      <button class="chip" wx:for="{{tones}}" wx:key="*this" data-tone="{{item}}" bindtap="style">{{item}}</button>
+      <text class="link-muted" bindtap="reset">还原</text>
+    </view>
+    <button class="primary gap" bindtap="copy">复制这句</button>
+    <view class="quiet-action" bindtap="use">用在我的事上 ›</view>
+  </view>
+  <view class="sub gap-lg">{{play.step}}</view>
+  <view class="pair">
+    <button class="secondary" open-type="share">转发原例句</button>
+    <button class="secondary last" bindtap="makeCard">做张分享卡</button>
+  </view>
+</view>
+<page-container show="{{!!preview}}" round="{{true}}" bind:clickoverlay="hideCard" bind:beforeleave="hideCard">
+  <view class="sheet-base" wx:if="{{preview}}">
+    <template is="editor" data="{{preview, approved, exporting}}"/>
+  </view>
+</page-container>

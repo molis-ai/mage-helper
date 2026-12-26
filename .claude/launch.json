@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "miniprogram-h5",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "10186", "--bind", "127.0.0.1", "--directory", "miniprogram/dist-h5"],
+      "port": 10186
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+.day-book .slot:last-child { padding-bottom: 0; }
+.day-book .step-num { flex-shrink: 0; margin: 0; }
+.slot { padding: 18rpx 0; }
+.day-book .row { margin-bottom: 12rpx; }
+.page-title { font-size: 38rpx; }

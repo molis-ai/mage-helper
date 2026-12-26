@@ -1,0 +1,77 @@
+<view class="screen">
+  <block wx:if="{{editing}}">
+    <view class="row">
+      <text class="page-title">{{form.id ? '编辑日程' : '新建日程'}}</text>
+      <text wx:if="{{!busy}}" bindtap="cancel" class="link">取消</text>
+    </view>
+    <input class="field gap" maxlength="80" data-key="name" value="{{form.name}}" placeholder="这次开会要定什么？" bindinput="field" disabled="{{busy}}"/>
+    <view class="card">
+      <view class="row">全天<switch checked="{{form.allDay}}" data-key="allDay" color="#be8300" bindchange="field" disabled="{{busy}}"/></view>
+      <view class="line-date">开始
+        <picker mode="date" value="{{form.startDate}}" data-key="startDate" bindchange="field" disabled="{{busy}}">{{form.startDate}} ▾</picker>
+        <picker wx:if="{{!form.allDay}}" mode="time" value="{{form.startTime}}" data-key="startTime" bindchange="field" disabled="{{busy}}">{{form.startTime}} ▾</picker>
+      </view>
+      <view class="line-date">结束
+        <picker mode="date" value="{{form.endDate}}" data-key="endDate" bindchange="field" disabled="{{busy}}">{{form.endDate}} ▾</picker>
+        <picker wx:if="{{!form.allDay}}" mode="time" value="{{form.endTime}}" data-key="endTime" bindchange="field" disabled="{{busy}}">{{form.endTime}} ▾</picker>
+      </view>
+    </view>
+    <input class="field gap" data-key="location" value="{{form.location}}" maxlength="200" placeholder="地点" bindinput="field" disabled="{{busy}}"/>
+    <input class="field gap-sm" data-key="url" value="{{form.url}}" maxlength="400" placeholder="会议链接" bindinput="field" disabled="{{busy}}"/>
+    <input class="field gap-sm" data-key="attendees" value="{{form.attendees}}" maxlength="300" placeholder="参与人" bindinput="field" disabled="{{busy}}"/>
+    <textarea class="field gap-sm" data-key="notes" value="{{form.notes}}" maxlength="1000" placeholder="议题、分歧和要准备的材料" bindinput="field" disabled="{{busy}}"/>
+    <view class="alert gap" wx:if="{{error}}">{{error}}</view>
+    <button class="primary gap" bindtap="save" loading="{{busy}}" disabled="{{busy}}">保存到小程序日历</button>
+  </block>
+  <block wx:else>
+    <view class="row">
+      <text class="page-title">{{upcoming ? '接下来的日程' : month}}</text>
+      <button class="primary sm" bindtap="edit" disabled="{{busy || loading}}">＋ 日程</button>
+    </view>
+    <view wx:if="{{error}}" class="alert gap" bindtap="refresh">{{error}} · 刷新</view>
+    <view class="tabs gap">
+      <view wx:for="{{ranges}}" wx:key="*this" data-days="{{item}}" bindtap="setRange" class="tab {{!upcoming && range === item ? 'selected' : ''}}">{{item === 1 ? '日' : item === 7 ? '一周' : '两周'}}</view>
+      <view bindtap="toggle" class="tab {{upcoming ? 'selected' : ''}}">近期</view>
+    </view>
+    <view wx:if="{{!upcoming}}" class="card">
+      <view class="row">
+        <button class="chip" bindtap="select" data-offset="-1">‹ {{range === 1 ? '上月' : '上一段'}}</button>
+        <text class="link" bindtap="select">今天</text>
+        <button class="chip" bindtap="select" data-offset="1">{{range === 1 ? '下月' : '下一段'}} ›</button>
+      </view>
+      <view class="month" wx:if="{{range === 1}}">
+        <text wx:for="{{week}}" wx:key="*this" class="hint">{{item}}</text>
+        <view wx:for="{{grid}}" wx:key="date" data-date="{{item.date}}" bindtap="select" class="day {{item.other ? 'other' : ''}} {{item.today ? 'current' : ''}} {{date === item.date ? 'picked' : ''}}">
+          {{item.n}}<view wx:if="{{item.marked}}" class="dot"></view>
+        </view>
+      </view>
+      <view class="month" wx:else>
+        <view wx:for="{{days}}" wx:key="date" data-date="{{item.date}}" bindtap="select">
+          <view class="hint">{{item.label}}</view><view class="day {{item.date === date ? 'picked' : ''}}">{{item.n}}<view wx:if="{{item.marked}}" class="dot"></view></view>
+        </view>
+      </view>
+    </view>
+    <view class="row section-head">
+      <text class="section-title">{{upcoming ? '按时间排列' : period}}</text>
+      <text class="hint">{{events.length}} 项安排</text>
+    </view>
+    <view wx:if="{{!events.length && !loading && !error}}" class="empty-box">
+      <view class="empty-title">还没有安排</view>
+      <view class="empty-sub">记下会议，就能带上议题找马哥做准备。</view>
+    </view>
+    <view wx:for="{{events}}" wx:key="id" class="board">
+      <view wx:if="{{item.id === focus}}" class="sticker">当前日程</view>
+      <view class="row"><text class="sub">{{item.when}}</text><text class="link" bindtap="edit" data-id="{{item.id}}">编辑</text></view>
+      <view class="headline gap-sm">{{item.name}}</view>
+      <view wx:if="{{item.location}}" class="sub gap-xs">{{item.location}}</view>
+      <view wx:if="{{item.attendees}}" class="sub gap-xs">{{item.attendees}}</view>
+      <view class="copy gap-xs">{{item.notes}}</view>
+      <button class="primary gap" bindtap="prepare" data-id="{{item.id}}">{{item.caseId ? '继续上次的准备' : '准备这场会'}}</button>
+      <view class="row gap">
+        <text wx:if="{{item.url}}" bindtap="copy" class="link" data-id="{{item.id}}">复制链接</text>
+        <text wx:if="{{phone}}" bindtap="phone" class="link" data-id="{{item.id}}">添加到手机日历</text>
+        <text class="danger-link" bindtap="remove" data-id="{{item.id}}">删除</text>
+      </view>
+    </view>
+  </block>
+</view>

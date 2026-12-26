@@ -22,4 +22,5 @@
     </view>
     <button class="primary gap" hover-class="btn-hover" bindtap="save">保存偏好</button>
   </view>
+  <navigator class="footer-link" url="/pages/settings/index">设置、数据与反馈 ›</navigator>
 </view>

@@ -8,7 +8,7 @@ const appid = require('../project.config.json').appid
 let now = Date.parse('2026-02-01T15:59:00Z')
 Date.now = () => now
 let user = 'alice', failQuota = false, failCommit = false
-let tables = { mage_cases: new Map(), mage_turns: new Map(), mage_ai_quota: new Map() }
+let tables = { mage_cases: new Map(), mage_turns: new Map(), mage_ai_quota: new Map(), mage_workspace: new Map() }
 function collection(data, name) {
   const table = data[name]
   return {
@@ -24,6 +24,7 @@ function collection(data, name) {
           if (!table.has(id)) throw Object.assign(Error('not found'), { code: 'DOCUMENT_NOT_FOUND' })
           return { data: structuredClone(table.get(id)) }
         },
+        async remove() { table.delete(id) },
         async set(row) {
           if (name === 'mage_ai_quota' && failCommit && !row.pending && row.count > 0) {
             failCommit = false
@@ -71,7 +72,9 @@ global.fetch = async (url, opts) => {
   if (onModel) await onModel()
   if (fault === 'timeout') throw Object.assign(Error('timeout'), {name:'TimeoutError'})
   if (fault === 'http') return { ok:false, status:429 }
-  const advice = { judge:'判断', steps:['确认时间'], speech:'第' + prompts.length + '次建议' }
+  const advice = fault === 'needs-fact' ? { missing:['周几必须交？'] } :
+    fault === 'hints' ? { judge:'一句判断', speech:'可发的话', steps:['约时间'], personHint:'小陈', projectHint:'编的项目' } :
+    context.question ? { answer: '先查原定交付时间。' } : { judge:'判断', steps:['确认时间'], speech:'第' + prompts.length + '次建议' }
   return { ok:true, json:async () => ({ choices: [{ finish_reason:'stop',
     message:{ content:fault === 'invalid' ? '{}' : JSON.stringify(advice) } }] }) }
 }
@@ -199,7 +202,11 @@ async function test() {
   detail.data.reply = '还是明天吧'
   await detail.run('reply')
   assert.equal(detail.data.item.advice.quotaExhausted,true)
-  assert.match(detail.data.speech,/还是明天吧/)
+  // 原话必须留在来回记录里。额度用尽时也不能把私聊原文拼入对外文稿。
+  assert.equal(detail.data.turns.at(-1).reply, '还是明天吧')
+  assert.equal([...tables.mage_turns.values()].find(t => t.seq === 3).reply, '还是明天吧')
+  assert.doesNotMatch(detail.data.speech, /还是明天吧/)
+  assert.equal(detail.data.speech, '好，我把刚才这一点加进议题。我们结束前留几分钟，确认一下谁来做、什么时候再同步。')
   const full = await create('quota-test',{limit:9999,owner:'bob'})
   assert.equal(full.item.advice.quotaExhausted,true)
   assert.equal(prompts.length,calls)
@@ -229,6 +236,73 @@ async function test() {
   assert.equal((await create('first-over')).item.advice.quotaExhausted,true)
   assert.equal(ledger('alice','20260202').count,9999)
   console.log('PASS: in-flight exclusion, default 9999th AI and 10000th template')
+  now += 86400000
+  const gate = desk
+  gate.setInput('小陈让我改期')
+  gate.data.goal = '守住原排期'
+  fault = 'needs-fact'
+  await gate.create()
+  const gated = tables.mage_cases.get(nav.split('=')[1])
+  assert.equal(gated.status,'draft')
+  assert.equal(gated.evidence[0].status,'待确认')
+  assert.equal(gated.advice,undefined)
+  assert.equal(gated.evidence[0].question,'周几必须交？')
+  const countBeforeConfirm = prompts.length
+  const invalid = await invoke({action:'compose',aiConsent:true,id:gated._id,version:gated.version,form:{
+    title:'改期', goal:'守住原排期', materials:[], evidence:[{...gated.evidence[0], status:'已确认'}]
+  }})
+  assert.equal(invalid.ok,false)
+  assert.equal(prompts.length,countBeforeConfirm)
+  fault = 'hints'
+  const confirmed = await invoke({ action:'compose',aiConsent:true,id:gated._id,version:gated.version, form:{
+    title:'改期', goal:'守住原排期', materials:[], evidence:[{status:'已确认',text:'周五'}]
+  }})
+  assert.equal(confirmed.item.status, 'active')
+  assert.equal(confirmed.item.personHint,'小陈')
+  assert.equal(confirmed.item.projectHint,undefined)
+  fault = null
+  const cap = { action:'capture', requestId:'new-draft-001', form:{ input:'会议明天举行', draftGoal:'约时间' } }
+  const draft = (await invoke(cap)).item
+  assert.equal(draft._id, (await invoke(cap)).item._id)
+  const sample = { type:'people', id:'p_12345', op:'save', values:{ name:'合作方' }, caseId:draft._id }
+  const write = form => invoke({action:'updateBook',version:0,form})
+  const results = await Promise.all([write(sample),write({...sample, id:'p_12346'})])
+  assert.equal(results.filter(r=>r.ok).length,1)
+  const readBook = async () => (await invoke({ action:'book', owner:'alice' })).book
+  assert.equal((await readBook()).people[0].caseIds[0], draft._id)
+  user = 'bob'
+  assert.equal((await readBook()).people.length,0)
+  assert.equal((await write(sample)).ok,false)
+  assert.equal((await readBook()).version,0)
+  user = 'alice'
+  const fields = { title:'对齐排期', goal:'不把日期说死', evidence:[{text:'原定日期',status:'待确认'}],
+    materials:['会议纪要'], speakers:['主要是我'], scene:'被催进度', notes:'核对后回复' }
+  const call = (action,version,form,aiConsent=true) => invoke({action,version,form,id:draft._id,aiConsent})
+  const before = prompts.length
+  assert.equal((await call('compose',1,fields)).ok,false)
+  fields.evidence[0].status = '已确认'
+  assert.equal((await call('compose',1,fields,false)).ok,false)
+  assert.equal(prompts.length,before)
+  const composed = (await call('compose',1,fields)).item
+  assert.equal(prompts.at(-1).materials[0],'会议纪要')
+  assert.deepEqual(prompts.at(-1).speakers,['主要是我'])
+  assert.equal(prompts.at(-1).scene,'被催进度')
+  assert.equal(prompts.at(-1).evidence[0].status,'已确认')
+  assert.equal(prompts.at(-1).notes,'核对后回复')
+  const asked = (await call('ask',2,{question:'该问什么？',speech:'刚改过的那句'})).item
+  assert.equal(prompts.at(-1).speech,'刚改过的那句')
+  assert.equal(asked.edited || '', '')
+  assert.equal(asked.questions[0].answer,'先查原定交付时间。')
+  assert.equal(asked.advice.speech,composed.advice.speech)
+  assert.equal((await call('revise',3,{speech:'手改稿',style:'简短点'})).item.history[0], '手改稿')
+  assert.equal(prompts.at(-1).rewrite,'简短点')
+  assert.equal(prompts.at(-1).speech,'手改稿')
+  await call('sent',4,{speech:'实际发出'})
+  assert.equal((await call('undo',5,{})).item.edited,'实际发出')
+  assert.equal((await call('delete',6,{})).ok,true)
+  assert.equal((await readBook()).people[0].caseIds.length,0)
+  assert.equal((await call('read',7,{})).ok,false)
+  console.log('PASS: tenant-checked book, transactional links, capture retry, alignment, private Q&A, rewrite and cleanup')
 }
 process.exitCode = 1
 test().then(() => { process.exitCode = 0 }).catch(e => console.error(e))

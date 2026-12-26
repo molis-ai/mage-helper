@@ -1,0 +1,102 @@
+<import src="../../lib/search.wxml"/>
+<view class="screen">
+  <view wx:if="{{loading}}" class="hint">正在读档…</view>
+  <view wx:if="{{error && !editing}}" class="alert gap-sm" bindtap="refresh">{{error}} · 刷新</view>
+  <block wx:if="{{editing}}">
+    <view class="row"><text class="page-title">{{selected || enrichId ? '编辑' : '新建'}}{{kind}}</text><text class="link" bindtap="cancel" wx:if="{{!busy}}">取消</text></view>
+    <view class="hint gap-sm" wx:if="{{suggestion}}">{{suggestion}}</view>
+    <block wx:for="{{fields}}" wx:key="key">
+      <view class="label">{{item.label}} {{item.key === 'name' ? ' *' : ''}}</view>
+      <input wx:if="{{item.limit < 200}}" class="field" value="{{values[item.key]}}" data-key="values.{{item.key}}" bindinput="field" disabled="{{busy}}" maxlength="{{item.limit}}"/>
+      <textarea wx:else class="field short" maxlength="{{item.limit}}" value="{{values[item.key]}}" data-key="values.{{item.key}}" bindinput="field" disabled="{{busy}}" cursor-spacing="80" placeholder="{{type === 'projects' && item.key !== 'goal' ? '一行写一条' : '选填'}}"/>
+    </block>
+    <view class="alert gap" wx:if="{{error}}">{{error}}</view>
+    <button class="primary gap" bindtap="save" disabled="{{busy}}" loading="{{busy}}">{{caseId ? (enrichId ? '保存补充并关联' : '确认建档并关联') : '保存档案'}}</button>
+  </block>
+  <block wx:elif="{{!loading && !selected}}">
+    <view class="sub gap-sm" wx:if="{{caseId}}">关联到「{{caseTitle}}」</view>
+    <view class="row gap-sm">
+      <view class="tabs grow">
+        <view data-type="people" class="tab {{type === 'people' ? 'selected' : ''}}" bindtap="tab">人物</view>
+        <view data-type="projects" class="tab {{type === 'projects' ? 'selected' : ''}}" bindtap="tab">项目</view>
+      </view>
+      <button class="primary sm" bindtap="edit" disabled="{{busy}}">＋ 新建{{kind}}</button>
+    </view>
+    <template is="searchBox" data="{{term, placeholder: '搜索名称或档案内容'}}"/>
+    <view class="card" wx:if="{{candidate}}">
+      <view class="sub">这件事里提到的{{kind}}</view>
+      <view class="row gap-xs"><text class="headline grow">{{candidate}}</text><button class="chip active" bindtap="edit" disabled="{{busy}}">核对后建档</button></view>
+    </view>
+    <view wx:if="{{type === 'people'}}" class="quiet-action" bindtap="graph">{{graph ? '返回人物列表' : '看人物关系图 ›'}}</view>
+    <view wx:if="{{items.length && !graph}}" class="card directory">
+      <view class="slot" wx:for="{{items}}" wx:key="id">
+        <navigator class="grow" url="/pages/library/index?type={{type}}&id={{item.id}}">
+          <view class="headline">{{item.name}} <text class="hint">{{item.count}} 件事</text></view>
+          <view class="sub ellipsis">{{item.description || '查看档案'}}</view>
+        </navigator>
+        <view wx:if="{{caseId}}" class="link-tools">
+          <button class="chip {{item.linked ? '' : 'active'}}" data-id="{{item.id}}" bindtap="link" disabled="{{busy}}">{{item.linked ? '解除' : '关联'}}</button>
+          <text class="link-muted" wx:if="{{item.candidate || item.linked}}" data-enrich="{{item.id}}" bindtap="edit">从此事补充</text>
+        </view>
+        <navigator wx:else class="slot-arrow" url="/pages/library/index?type={{type}}&id={{item.id}}">›</navigator>
+      </view>
+    </view>
+    <view wx:if="{{!items.length && !graph && !candidate}}" class="empty-box">{{term ? '换个关键词试试' : '还没有档案，点右上方新建。'}}</view>
+  </block>
+  <block wx:elif="{{selected}}">
+    <view class="row"><text class="page-title grow">{{selected.name}}</text><text class="link" bindtap="edit">编辑档案</text></view>
+    <view class="sub gap-xs">{{openCount}} 件进行中 · {{related.length - openCount}} 件已结案</view>
+    <view class="card">
+      <block wx:for="{{fields}}" wx:key="key">
+        <block wx:if="{{item.key !== 'name' && selected[item.key]}}">
+          <view class="label">{{item.label}}</view><view class="copy">{{selected[item.key]}}</view>
+        </block>
+      </block>
+      <button class="secondary gap" bindtap="use">带入救个急</button>
+    </view>
+  </block>
+  <block wx:if="{{!editing && type === 'people' && (graph || selected)}}">
+    <view class="row section-head">
+      <text class="section-title">合作关系</text>
+      <button wx:if="{{selected}}" class="chip" bindtap="editRelation" disabled="{{busy}}">＋ 记一条</button>
+    </view>
+    <view class="card" wx:if="{{relation}}">
+      <view class="row">
+        <picker range="{{peerNames}}" data-key="from" bindchange="chooseRelation" disabled="{{busy}}"><text class="link">{{fromName}} ▾</text></picker>
+        <picker range="{{kinds}}" data-key="kind" bindchange="chooseRelation"><text class="link">{{relation.kind}} ▾</text></picker>
+        <text>→</text>
+        <picker range="{{peerNames}}" data-key="to" bindchange="chooseRelation"><text class="link">{{toName}} ▾</text></picker>
+      </view>
+      <input class="field gap" value="{{relation.note}}" data-key="relation.note" bindinput="field" maxlength="200" placeholder="备注（选填）" disabled="{{busy}}"/>
+      <view class="pair"><button class="secondary" bindtap="cancel" disabled="{{busy}}">取消</button><button class="primary" bindtap="saveRelation" disabled="{{busy}}">保存</button></view>
+    </view>
+    <view class="empty-box" wx:if="{{!edges.length && !relation}}">在人物详情里记录两人如何合作。</view>
+    <view class="card" wx:for="{{edges}}" wx:key="id">
+      <view class="edge">
+        <navigator class="node" url="/pages/library/index?id={{item.from}}">{{item.source}}</navigator>
+        <view class="bridge">{{item.kind}} →</view>
+        <navigator class="node" url="/pages/library/index?id={{item.to}}">{{item.target}}</navigator>
+      </view>
+      <view class="sub gap-xs copy">{{item.note}}</view>
+      <view class="row gap-sm" wx:if="{{selected}}">
+        <text class="link" bindtap="editRelation" data-id="{{item.id}}">修改关系</text>
+        <text class="link-muted" bindtap="removeRelation" data-id="{{item.id}}">删除关系</text>
+      </view>
+    </view>
+  </block>
+  <block wx:if="{{selected && !editing}}">
+    <view class="section-head row">
+      <text class="section-title">关联事情</text>
+      <picker wx:if="{{available.length}}" range="{{caseChoices}}" bindchange="linkCase" disabled="{{busy || loading || relation}}"><text class="link">＋ 关联已有事情</text></picker>
+    </view>
+    <view class="slot" wx:for="{{related}}" wx:key="_id">
+      <navigator class="grow" url="/pages/detail/index?id={{item._id}}">
+        <view class="headline">{{item.title}}</view>
+        <view class="hint">{{item.label}} · {{item.date}}</view>
+      </navigator>
+      <button class="chip" data-case="{{item._id}}" bindtap="unlinkCase" disabled="{{busy || loading || relation}}">解除关联</button>
+    </view>
+    <view class="hint" wx:if="{{!related.length}}">{{available.length ? '选一件相关的事情，方便下次回看。' : '暂无关联，建事后可以来这里关联。'}}</view>
+    <view class="quiet-action danger-link" bindtap="remove">删除{{kind}}档案</view>
+  </block>
+</view>

@@ -6,15 +6,17 @@ const {
 const filters = ['全部', '待确认', '待行动', '等回复', '已结案']
 
 // 发生偏移漂移时，从头读到用户请求的那一页。全部通过校验后才替换视图。
-async function readPages(page, limit, active) {
+async function readPages(page, limit, active, filtered) {
   const { items } = await page.first
   if (!active()) return
   const ids = new Set()
   if (!validBatch(items, ids)) throw new Error('列表仍在变化，请重试')
   const rows = items.map(present)
   let more = items.length === pageSize
-  while (more && rows.length < limit) {
-    const batch = await nextBatch(rows, ids, page.mode, active, () => rows.length + pageSize < limit)
+  // 首屏请求可能还没返回，用户已经点了状态或输入了关键词。
+  const needed = count => filtered() || count < limit
+  while (more && needed(rows.length)) {
+    const batch = await nextBatch(rows, ids, page.mode, active, () => needed(rows.length + pageSize))
     if (!batch) return null
     rows.push(...batch.map(present))
     more = batch.length === pageSize
@@ -36,8 +38,17 @@ Page({
     error: ''
   },
   onShow() {
+    if (getApp().waitingOnly) {
+      getApp().waitingOnly = false
+      this.filterItems({ filter: 3, term: '' })
+    }
     // 自动刷新保留未完成的恢复目标，主动下拉则从第一页开始。
-    return this.load(false, false, this.reloadLimit)
+    return this.load(false, false, this.filtered() ? Number.MAX_SAFE_INTEGER : this.reloadLimit)
+  },
+  filtered() { return !!(this.data.term.trim() || this.data.filter) },
+  async filteredList(patch) {
+    this.filterItems(patch)
+    if (this.data.more && this.filtered()) await this.load(false, true, Number.MAX_SAFE_INTEGER)
   },
   onUnload() {
     this.token = null
@@ -45,7 +56,7 @@ Page({
   },
   onReachBottom() { if (this.data.more) this.load(true) },
   async onPullDownRefresh() {
-    try { await this.load(false, true) }
+    try { await this.load(false, true, this.filtered() ? Number.MAX_SAFE_INTEGER : 0) }
     finally { if (wx.stopPullDownRefresh) wx.stopPullDownRefresh() }
   },
   discardInvalid() {
@@ -75,7 +86,7 @@ Page({
     else if (!append && !refresh && (loadingMore || this.retryAppend) &&
       (this.page.failed || !app.caseList)) recovery = this.all.length + pageSize
     this.reloadLimit = recovery
-    const sameFirst = this.page && this.loadedFirst === this.page.first
+    const sameFirst = this.page && this.loadedFirst === this.page.first && !(this.filtered() && more)
     const extend = append && sameFirst &&
       !(app.caseList && app.caseList !== this.page && currentPage(app.caseList))
     // 首页可能在同一句柄内替换首批。保留加载更多的目标条数，
@@ -107,8 +118,8 @@ Page({
         const items = await nextBatch(this.all, ids, mode, active)
         if (items) result = { rows: items.map(present), more: items.length === pageSize }
       } else {
-        const limit = append ? this.all.length + pageSize : this.reloadLimit || pageSize
-        result = await readPages(page, limit, active)
+        const limit = this.filtered() ? Number.MAX_SAFE_INTEGER : append ? this.all.length + pageSize : this.reloadLimit || pageSize
+        result = await readPages(page, limit, active, () => this.filtered())
         if (!append && result === null) throw new Error('列表仍在变化，请重试')
       }
     } catch (error) {
@@ -147,6 +158,7 @@ Page({
     const list = this.all || []
     const q = term.trim().toLowerCase()
     const counts = [0, 0, 0, 0, 0]
+    require('../../lib/badge').badge(list.map(row => ({ status: row.status, ...listTime(row) })), !(patch.more ?? this.data.more))
     const items = []
     const now = Date.now()
     for (const row of list) {
@@ -161,9 +173,9 @@ Page({
   search(e) {
     clearTimeout(this.searchTimer)
     this.setData({ term: e.detail.value })
-    this.searchTimer = setTimeout(() => this.filterItems(), 150)
+    this.searchTimer = setTimeout(() => this.filteredList({}), 150)
   },
-  clearSearch() { this.filterItems({ term: '' }) },
-  select(e) { this.filterItems({ filter: Number(e.currentTarget.dataset.index) }) },
+  clearSearch() { return this.filteredList({ term: '' }) },
+  select(e) { return this.filteredList({ filter: Number(e.currentTarget.dataset.index) }) },
   resetFilter() { this.filterItems({ filter: 0, term: '' }) }
 })

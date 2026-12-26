@@ -5,6 +5,7 @@
     <view class="page-title">{{rows.length ? '核对聊天内容' : '导入微信聊天截图'}}</view>
   </view>
   <view class="hint gap-xs">{{rows.length ? '请对照原图核对文字和发言人，确认后才会填入。' : '请先遮住姓名、电话等隐私信息，截图仅用于提取文字，不会保存原图。'}}</view>
+  <view class="hint gap-xs" wx:if="{{cloud && !rows.length}}">选择图片后，整张截图会交给模型识别。</view>
   <view class="alert gap" wx:if="{{error}}">{{error}}</view>
   <button wx:if="{{canRetry && !busy}}" class="primary gap" hover-class="btn-hover" bindtap="retry">重新识别这张截图</button>
   <button wx:if="{{cloud && engine === 'local' && !busy && (canRetry || rows.length || canUndo)}}"

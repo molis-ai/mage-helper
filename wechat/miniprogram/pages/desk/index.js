@@ -1,19 +1,46 @@
 const { request, storageMode, notify, readProfile, unverified } = require('../../lib/store')
-const { goalOptions } = require('../../lib/flow')
-const { firstPage, loadSummary, validSnapshot, currentPage, timePatch, setChanged } = require('../../lib/desk')
+const { goalOptions, speakers } = require('../../lib/flow')
+const { firstPage, loadSummary, validSnapshot, currentPage, timePatch, setChanged, listTime } = require('../../lib/desk')
 const { importChat } = require('../../lib/ocr')
+const { plays, lookup } = require('../../lib/engine')
+const { stash, recall, discard } = require('../../lib/drafts')
+const allGoals = goalOptions.concat(...plays.map(p => p.options.map(o => o.goal)))
+function scenePatch(data, value, chat = data.chat, manual = data.manual) {
+  const scene = plays.find(p => p.label === manual) || lookup(value + '\n' + (chat || ''))
+  return data.scene === (scene ? scene.label : '') ? {} : {
+    scene: scene ? scene.label : '', quickGoals: scene ? scene.options.map(o => ({ goal: o.goal, position: allGoals.indexOf(o.goal) })) : []
+  }
+}
 function inputPatch(input) {
   return { input, inputText: input, inputLen: input.length, hasInput: !!input, suggest: '' }
 }
 function goalPatch(goal) {
-  return { goal, goalText: goal, goalLen: goal.length, goalIndex: goalOptions.indexOf(goal), suggest: '' }
+  return { goal, goalText: goal, goalLen: goal.length, goalIndex: allGoals.indexOf(goal), suggest: '' }
 }
 
 Page({
+  file() { require('../../lib/messages').importFile(this, 'chat') },
+  scanChat() { return importChat(this, 'chat', 1500) },
+  setChat(chat) {
+    this.setData({ chat, ...scenePatch(this.data, this.data.input, chat) })
+  },
+  speaker(e) {
+    if (!this.data.busy) this.setData({ speaker: e.currentTarget.dataset.value })
+  },
+  pickScene(e) {
+    if (this.data.busy) return
+    const manual = this.data.choices[e.detail.value] === '自动识别' ? '' : this.data.choices[e.detail.value]
+    const patch = scenePatch(this.data, this.data.input, this.data.chat, manual)
+    if (patch.scene !== undefined && this.data.quickGoals.some(o => o.goal === this.data.goal)) Object.assign(patch, goalPatch(''))
+    this.setData({ manual, ...patch })
+  },
   scan() { return importChat(this, 'input', 1500) },
   data: {
     mode: '',
     profileTag: '调教马哥',
+    scene: '', manual: '', quickGoals: [], eventId: '', choices: ['自动识别', ...plays.map(p => p.label)],
+    chat: '', speakers, speaker: speakers[0],
+    examples: plays.map(p => p.label),
     ...inputPatch(''),
     ...goalPatch(''),
     goalOptions,
@@ -28,7 +55,25 @@ Page({
     listLoading: true,
     error: ''
   },
-  onHide() { this.pasteToken = null; this.hidden = true; this.listToken = null },
+  onLoad() {
+    const saved = recall('desk')
+    if (saved && typeof saved.input === 'string') this.setData({
+      ...inputPatch(saved.input), ...goalPatch(saved.goal || ''), ...scenePatch(this.data, saved.input, saved.chat || '', saved.manual || ''),
+      chat: saved.chat || '', speaker: saved.speaker || speakers[0], manual: saved.manual || '',
+      contextOpen: !!(saved.chat || saved.person || saved.project),
+      person: saved.person || '', project: saved.project || '', idea: saved.idea || '', eventId: saved.eventId || ''
+    })
+  },
+  onHide() {
+    const { input, goal, person, project, idea, eventId, chat, speaker, manual } = this.data
+    if (this.data.mode === storageMode()) {
+      if (input || goal || person || project || idea || chat || manual) stash('desk', { input, goal, person, project, idea, eventId, chat, speaker, manual })
+      else discard('desk')
+    }
+    this.pasteToken = null
+    this.hidden = true
+    this.listToken = null
+  },
   onUnload() { this.gone = true; this.listToken = null },
   onShow() {
     this.hidden = false
@@ -38,12 +83,40 @@ Page({
     const profileTag = tone || (who || where || contacts.length ? '已设偏好' : '调教马哥')
     const mode = storageMode()
     const patch = { mode, profileTag }
+    if (app.preferenceError) notify('读取偏好失败，当前仅用本机')
     if (this.savedWhileHidden) {
       Object.assign(patch, this.savedWhileHidden.patch)
       notify(this.savedWhileHidden.message)
       this.savedWhileHidden = null
     }
+    if (app.consumedReply && this.data.input.trim() === app.consumedReply) {
+      Object.assign(patch, inputPatch(''), scenePatch(this.data, ''))
+      discard('desk')
+    }
+    app.consumedReply = null
+    if (app.rescueSeed) {
+      const seed = app.rescueSeed
+      app.rescueSeed = null
+      if (seed.scene || seed.replace || seed.eventId) patch.manual = seed.scene || ''
+      if (seed.input) Object.assign(patch, inputPatch(seed.input))
+      if (seed.goal || seed.replace) Object.assign(patch, goalPatch(seed.goal || ''))
+      if (seed.replace || seed.eventId) {
+        patch.chat = ''
+        patch.speaker = speakers[0]
+        patch.eventId = seed.eventId || ''
+        patch.person = patch.project = patch.idea = ''
+        patch.contextOpen = false
+      }
+      Object.assign(patch, scenePatch(this.data, patch.input ?? this.data.input, patch.chat, patch.manual))
+      if (seed.person) patch.person = seed.person
+      if (seed.project) patch.project = seed.project
+      if (seed.person || seed.project) patch.contextOpen = true
+      if (seed.input && !seed.eventId) patch.eventId = ''
+      wx.pageScrollTo({ scrollTop: 0, duration: 0 })
+    }
     if (app.selectedIdea) {
+      const ref = require('../../lib/ideas').find(row => row.title === app.selectedIdea)
+      if (ref && !this.data.input.trim() && !this.data.chat.trim() && !patch.input) Object.assign(patch, inputPatch(ref.prefill), scenePatch(this.data, ref.prefill))
       patch.idea = app.selectedIdea
       patch.suggest = ''
       app.selectedIdea = ''
@@ -68,6 +141,9 @@ Page({
       const summary = await loadSummary(refresh, state)
       if (token !== this.listToken || !currentPage(state)) return
       this.summaryState = state
+      const first = await state.first
+      if (token !== this.listToken || !currentPage(state)) return
+      require('../../lib/badge').badge(first.items.map(row => ({ status: row.status, ...listTime(row) })), first.items.length < 50)
       this.setData({ ...summary, listLoading: false })
     } catch (error) {
       if (token === this.listToken && currentPage(state)) {
@@ -90,7 +166,7 @@ Page({
     finally { if (wx.stopPullDownRefresh) wx.stopPullDownRefresh() }
   },
   retry() { this.loadList(true) },
-  setInput(value) { this.setData(inputPatch(value)) },
+  setInput(value) { this.setData({ ...inputPatch(value), ...scenePatch(this.data, value) }) },
   pasteInput() {
     if (this.data.busy) return
     const token = this.pasteToken = {}
@@ -108,9 +184,11 @@ Page({
       fail: () => active() && notify('读取剪贴板失败，请长按输入框粘贴')
     })
   },
+  clearMeeting() { this.setData({ eventId: '' }) },
   clearInput() {
     if (this.data.busy) return
     this.setInput('')
+    if (this.data.eventId) this.clearMeeting()
   },
   clearIdea() {
     this.setData({ idea: '' })
@@ -118,7 +196,7 @@ Page({
   pickGoal(e) {
     if (this.data.busy) return
     const goal = e.currentTarget.dataset.value
-    if (goalOptions.includes(goal)) this.setData(goalPatch(goal))
+    if (goalOptions.includes(goal) || this.data.quickGoals.some(o => o.goal === goal)) this.setData(goalPatch(goal))
   },
   toggleContext() {
     this.setData({ contextOpen: !this.data.contextOpen, suggest: '' })
@@ -139,28 +217,52 @@ Page({
       // 原生输入法持有正在编辑的文本，程序写入时才同步 textarea 的 value。
       this.data[key] = value
       const patch = key === 'input'
-        ? { inputLen: value.length, hasInput: !!value }
-        : { goalLen: value.length, goalIndex: goalOptions.indexOf(value) }
+        ? { inputLen: value.length, hasInput: !!value, ...scenePatch(this.data, value) }
+        : { goalLen: value.length, goalIndex: allGoals.indexOf(value) }
       if (this.data.suggest) patch.suggest = ''
       setChanged(this, patch)
-    } else if (key === 'person' || key === 'project') {
+    } else if (key === 'chat') this.setChat(value)
+    else if (key === 'person' || key === 'project') {
       this.setData({ [key]: value, suggest: key })
     }
   },
-  async create() {
+  attachReply(e) {
+    if (this.data.busy) return
+    const input = this.data.input.trim()
+    if (input.length > 1200) return notify('回复请精简至 1200 字以内')
+    if (!input) return
+    const id = e.currentTarget.dataset.id
+    wx.navigateTo({ url: '/pages/detail/index?id=' + id, success: result => {
+      result.eventChannel.emit('incoming', input)
+    } })
+  },
+  saveDraft() { return this.create(true) },
+  async create(draft) {
+    draft = draft === true
     const { input, goal, person, project, idea, busy } = this.data
     if (busy || this.hidden || this.gone) return
-    if (!input.trim()) return notify('先描述情况或导入聊天')
-    if (!goal.trim()) return notify('请选择或填写沟通目标')
-    if (input.trim().length > 1500 || goal.trim().length > 300) return notify('背景或目标过长，请精简')
-    this.pasteToken = this.listToken = null
+    const chat = this.data.chat.trim()
+    if (!input.trim() && !chat) return notify('先描述情况或导入聊天')
+    if (!draft && !goal.trim()) return notify('请选择或填写沟通目标')
+    if (input.trim().length > 1500 || chat.length > 1500 || goal.trim().length > 300) return notify('背景或目标过长，请精简')
+    this.fileTask = this.pasteToken = this.listToken = null
     this.setData({ busy: true, listLoading: false })
     try {
-      const form = { input: input.trim(), person, project, idea }
+      const form = { input: input.trim() || '请根据补充聊天拟回复', person, project, idea }
+      if (!input.trim()) form.chatOnly = true
+      if (chat) Object.assign(form, { materials: [chat], speakers: [this.data.speaker] })
+      if (this.data.manual) form.scene = this.data.manual
+      if (draft && goal.trim()) form.draftGoal = goal.trim()
+      if (this.data.eventId) form.eventId = this.data.eventId
       // 旧云函数只返回草稿。确认失败后重试同一份材料时复用该草稿。
       const key = JSON.stringify(form)
       let res
-      if (this.pending && this.pending.key === key) {
+      if (draft) {
+        if (!this.capture || this.capture.key !== key) {
+          this.capture = { key, requestId: Date.now().toString(36) + '_' + Math.random().toString(36).slice(2) }
+        }
+        res = await request({ action: 'capture', form, requestId: this.capture.requestId })
+      } else if (this.pending && this.pending.key === key) {
         // 超时也可能已经写入成功，先读回状态，不能重复建档或覆盖新版本。
         res = await request({ action: 'read', id: this.pending.id })
         if (res.item.status !== 'draft' && res.item.goal !== goal.trim()) {
@@ -176,7 +278,7 @@ Page({
         }
         res = await request({ action: 'create', requestId: this.attempt.requestId, form: { ...form, goal: goal.trim() } })
       }
-      if (res.item.status === 'draft') {
+      if (!draft && res.item.status === 'draft' && !res.item.evidence) {
         const item = res.item
         this.pending = { key, id: item._id }
         res = await request({
@@ -184,9 +286,15 @@ Page({
           form: { goal: goal.trim(), facts: unverified }
         })
       }
-      this.attempt = this.pending = null
+      this.capture = this.attempt = this.pending = null
+      discard('desk')
       if (this.gone) return
-      const patch = { ...inputPatch(''), ...goalPatch(''), person: '', project: '', idea: '', contextOpen: false, busy: false }
+      const patch = { ...scenePatch(this.data, '', '', ''), ...inputPatch(''), ...goalPatch(''),
+        person: '', project: '', idea: '', contextOpen: false, busy: false }
+      if (this.data.eventId) patch.eventId = ''
+      if (this.data.chat || this.data.manual || this.data.speaker !== speakers[0]) {
+        Object.assign(patch, { chat: '', manual: '', speaker: speakers[0] })
+      }
       if (this.hidden) {
         this.savedWhileHidden = { patch, message: '已保存，可在我的事情中查看' }
         return

@@ -1,0 +1,39 @@
+<view class="screen">
+  <navigator class="row" url="/pages/profile/index">
+    <view class="grow"><view class="page-title">我的战场与马哥</view><view class="sub gap-xs">岗位、工作环境、常打交道的人和语气</view></view>
+    <image class="avatar" src="/assets/guide.jpg"/>
+  </navigator>
+  <view class="section-title section-head">数据去哪儿了</view>
+  <view class="card">
+    <view class="headline">{{cloud ? '云端事项 · 智能建议' : '本机事项 · 场景模板'}}</view>
+    <view class="sub gap-xs" wx:if="{{cloud}}">事情、人物项目和日程放在你的云端空间。生成建议会将本次描述、目标、依据、材料、备注、偏好和最近十轮对话交给模型。云端识图会发送整张截图，选图前请遮住隐私。</view>
+    <view class="sub gap-xs" wx:else>记录保存在本机。模板会按情景和目标给出示例，无法理解全部细节。识图需要设备支持。卸载或清理小程序前请先备份。</view>
+    <view class="sub gap-sm">收藏、偏好和调用记录留在本机。与电脑端各自保存。马哥只在你主动粘贴、选图或选文件时读取材料，不会替你发消息。</view>
+    <block wx:if="{{configured}}">
+      <view class="slot" wx:if="{{cloud}}">
+        <view class="grow"><view>模型服务</view><view class="hint">{{modelStatus || '核对账号权限，不发送聊天'}}</view></view>
+        <button class="chip" bindtap="check" disabled="{{busy}}">检查状态</button>
+      </view>
+      <button class="secondary gap" bindtap="switchMode" disabled="{{busy}}">{{cloud ? '切到本机模板' : '启用云端服务'}}</button>
+    </block>
+    <view class="slot" bindtap="toggleLogs"><text class="grow">智能请求记录 · {{logs.length}}</text><text class="link">{{showLogs ? '收起' : '查看'}}</text></view>
+    <block wx:if="{{showLogs}}">
+      <view class="hint">本机最近 40 次请求，包含失败和改用模板的尝试。实际费用以服务端为准。</view>
+      <view class="alert" wx:if="{{auditFailed}}">本机存储异常，记录可能不全。</view>
+      <view wx:for="{{logs}}" wx:key="at" class="slot"><text class="grow">{{item.action}}</text><text>{{item.status}}</text><text class="hint">{{item.date}}</text></view>
+      <view class="quiet-action danger-link" wx:if="{{logs.length}}" bindtap="clearLogs">清空调用记录</view>
+    </block>
+  </view>
+  <view class="section-title section-head">迁移与备份</view>
+  <view class="card">
+    <view class="sub">导出的 JSON 包含原文和私人档案，请妥善保管。</view>
+    <button class="secondary gap" bindtap="exportData" disabled="{{busy}}" loading="{{busy}}">导出全部已保存记录</button>
+    <button wx:if="{{count || hasText}}" class="secondary gap" bindtap="migrate" disabled="{{busy}}">导入旧版记录 · {{count}} 件</button>
+    <view class="hint gap-xs">{{info}}</view>
+  </view>
+  <view class="section-title section-head">关于马哥</view>
+  <view class="card">
+    <view class="slot" bindtap="copy" data-value="kimmyyoung1991@163.com"><view class="grow">反馈给作者<view class="sub">kimmyyoung1991@163.com</view></view><text class="link">复制邮箱</text></view>
+    <view class="slot" bindtap="copy" data-value="https://molis.ai/work"><view class="grow">Molis AI 出品<view class="sub">molis.ai/work</view></view><text class="link">复制网址</text></view>
+  </view>
+</view>

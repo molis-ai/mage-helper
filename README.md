@@ -77,7 +77,8 @@ open PRODUCT_DISCUSSION.md
 | 路径 | 说明 |
 |------|------|
 | `app/` | Tauri 桌面应用 |
-| [`wechat/`](wechat/README.md) | 微信小程序、云函数和离线测试 |
+| [wechat/](wechat/README.md) | 微信原生小程序，含本机模式、云函数和验收说明 |
+| [miniprogram/](miniprogram/README.md) | 早期 Taro 版及 H5 参考 |
 | `design/` | 设计资产 |
 | `share-h5/` | 分享用 H5 |
 | `PRODUCT_*.md` · `SKILLS.md` · `reference.md` | 产品与研究文档 |

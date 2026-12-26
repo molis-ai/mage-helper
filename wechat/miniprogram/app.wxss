@@ -536,6 +536,7 @@ button.chip.action-chip {
   box-shadow: 4rpx 4rpx 0 rgba(28, 20, 16, 0.12);
 }
 .speech-textarea {
+  background: transparent;
   width: 100%;
   min-height: 176rpx;
   font-size: 29rpx;
@@ -843,3 +844,29 @@ button.gap-sm { margin-top: 16rpx; }
 
 .import-tools button.scan { background: #fff3c4; font-weight: 800; }
 .import-tools button.chip { min-height: 58rpx; padding: 0 14rpx; }
+
+.ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.quiet-action { text-align: center; padding: 22rpx 6rpx 6rpx; font-size: 26rpx; font-weight: 700; color: #725431; }
+.inline-tools { display: flex; flex-wrap: wrap; gap: 12rpx; align-items: center; }
+.inline-tools button.chip { min-height: 64rpx; padding: 0 18rpx; font-size: 25rpx; }
+button.chip, button.secondary, button.primary { white-space: nowrap; }
+.slot { display: flex; align-items: center; padding: 24rpx 0; gap: 16rpx; }
+.slot + .slot { border-top: 2rpx solid #eee3ce; }
+.slot .grow { word-break: break-all; }
+.slot .headline { font-size: 29rpx; }
+.slot-arrow { font-size: 34rpx; color: #926828; }
+.danger-link { color: #a3331b; }
+.tabs { display: flex; background: #f3e6cd; border-radius: 18rpx; padding: 6rpx; gap: 6rpx; }
+.tabs .tab { text-align: center; font-size: 26rpx; height: 72rpx; line-height: 72rpx; font-weight: 700; flex: 1; border-radius: 13rpx; }
+.tabs .selected { background: white; box-shadow: 0 2rpx 6rpx #d8c29d; }
+
+/* 窄屏下不要让 rpx 把正文和操作区一起压得过小。 */
+@media screen and (max-width: 359px) {
+  .hint, .link-muted, .tag, .meta-pill, .clear-btn, .sticker { font-size: 11px; }
+  .sub, .link, .quiet-action, .bubble-body, .action-row-title { font-size: 12px; }
+  button.chip, button.chip.mini, .inline-tools button.chip, .import-tools button.chip { min-height: 32px; font-size: 11px; }
+  button.primary, button.secondary { min-height: 42px; line-height: 39px; font-size: 13px; }
+  button.primary.sm, .nav-primary-sm { min-height: 32px; line-height: 28px; }
+  .speech-textarea, .speech-static, .headline { font-size: 14px; }
+  .board .raw, .field { font-size: 13px; }
+}

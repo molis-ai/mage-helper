@@ -1,5 +1,8 @@
 const { request, storageMode, present, displayDate, notify } = require('../../lib/store')
 const { goalOptions } = require('../../lib/flow')
+const { waitingAge } = require('../../lib/dates')
+const { restyle, tones, caseScene } = require('../../lib/engine')
+const { recall, stash, discard } = require('../../lib/drafts')
 
 const OUTCOME_PRESETS = [
   '真管用，谈成了',
@@ -25,6 +28,7 @@ function releaseMask(mask) {
 Page({
   scan() { return importChat(this, 'reply', 1200) },
   data: {
+    tones, expanded: '', instruction: '', question: '', used: '', counterpart: '',
     preview: null,
     confirmSheet: '',
     restoringSheet: false,
@@ -51,6 +55,13 @@ Page({
   },
   onLoad({ id }) {
     this.id = id
+    this.localDraft = recall('case.' + id)
+    const channel = this.getOpenerEventChannel && this.getOpenerEventChannel()
+    if (channel && channel.on) channel.on('incoming', value => {
+      this.incoming = typeof value === 'string' ? value : value.text
+      this.fromToday = !!value && value.source === 'today'
+      if (this.data.item) this.acceptIncoming()
+    })
     const app = getApp()
     const fresh = app.newCase
     app.newCase = null
@@ -69,13 +80,32 @@ Page({
     if (item) {
       const date = displayDate(item.updated)
       if (date !== item.date) this.setData({ 'item.date': date })
+      const waited = waitingAge(item)
+      if (waited !== this.data.waited) this.setData({ waited })
     }
     showMask(this.mask)
     const effect = this.pendingEffect
     this.pendingEffect = null
     if (effect) effect()
   },
+  acceptIncoming() {
+    const { item, reply } = this.data
+    const text = this.incoming
+    if (!text || !item || item.status !== 'waiting') return
+    this.incoming = ''
+    const combined = reply === text || reply.endsWith('\n' + text) ? reply : reply ? reply + '\n' + text : text
+    if (combined.length > 1200) return notify(this.fromToday ? '回复太长，原文留在今天' : '回复太长，原文留在救个急')
+    this.fromDesk = text
+    this.setData({ reply: combined })
+  },
+  keepDraft() {
+    const { item, speech, reply, copied, question, instruction, outcome, used, counterpart } = this.data
+    if (!item || !this.id || this.gone || this.data.cloud !== (storageMode() === 'cloud')) return
+    if (item.status === 'closed') return discard('case.' + this.id)
+    stash('case.' + this.id, { version: item.version, speech, reply, copied, question, instruction, outcome, used, counterpart })
+  },
   onHide() {
+    this.keepDraft()
     this.clipboardTask = null
     this.pasteToken = null
     this.hidden = true
@@ -84,12 +114,12 @@ Page({
     releaseMask(this.mask)
   },
   onUnload() {
+    this.keepDraft()
     this.confirmItem = null
     this.clipboardTask = null
     this.gone = true
     releaseMask(this.mask)
     this.mask = this.pendingEffect = null
-    if (this.copyTimer) clearTimeout(this.copyTimer)
   },
   field(e) {
     const key = e.currentTarget.dataset.key
@@ -130,7 +160,8 @@ Page({
         const text = (data || '').trim()
         if (!text) return notify('剪贴板是空的')
         const merged = this.data.reply.trim() ? this.data.reply.trim() + '\n' + text : text
-        this.setData({ reply: merged.slice(0, 1200) })
+        if (merged.length > 1200) return notify('回复超过 1200 字，请精简后粘贴')
+        this.setData({ reply: merged })
         notify('已贴入对方回复')
       },
       fail: () => active() && notify('读取剪贴板失败，请长按输入框粘贴')
@@ -139,34 +170,95 @@ Page({
   toggleContext() {
     this.setData({ showContext: !this.data.showContext })
   },
-  applyResult(res) {
+  panel(e) {
+    const key = e.currentTarget.dataset.key
+    this.setData({ expanded: this.data.expanded === key ? '' : key })
+  },
+  tone(e) {
+    if (this.data.busy) return
+    const tone = e.currentTarget.dataset.tone
+    const next = restyle(this.data.speech, tone)
+    if (next !== this.data.speech) return this.setData({ speech: next, copied: false })
+    if (this.data.ai) return this.setData({ expanded: 'revise', instruction: tone })
+    notify('已改过或没有短版，请直接编辑')
+  },
+  history(e) {
+    if (this.data.busy) return
+    const speech = this.data.item.history[e.currentTarget.dataset.index]
+    if (speech) this.setData({ speech, copied: false, expanded: '' })
+  },
+  align() {
+    if (!this.canOpenSheet()) return
+    const { item, speech } = this.data
+    wx.navigateTo({
+      url: '/pages/align/index?id=' + item._id,
+      events: { saved: res => {
+        if (this.gone || this.data.item !== item) return
+        const reply = this.data.reply
+        this.applyResult(res)
+        if (reply && res.item.status === 'waiting') this.setData({ reply })
+      } },
+      success: res => res.eventChannel.emit('case', { item, speech })
+    })
+  },
+  applyResult(res, action = 'read') {
     this.confirmItem = null
     const row = present(res.item)
+    // 同一个问题可以在不同轮次再次追问。
+    if (row.questions) row.questions = row.questions.map((q, index) => ({ ...q, index }))
     const history = {}
     if (!res.appendTurns) history.turns = res.turns
     else if (res.turns.length) history.turns = this.data.turns.concat(res.turns)
+    const previous = this.data
+    const saved = this.localDraft
+    this.localDraft = null
+    const restored = saved && saved.version === row.version ? saved : null
+    const base = row.status === 'waiting' || (row.status === 'closed' && row.closedFrom === 'waiting') ? row.sent : (row.edited || (row.advice ? row.advice.speech : ''))
+    const sameDraft = action === 'ask' || action === 'edit'
+    const scene = caseScene(row)
     this.setData({
-      item: row,
+      item: row, waited: waitingAge(row),
+      scene: scene ? scene.label : '',
+      expanded: action === 'ask' ? 'ask' : '',
+      instruction: '', question: '', counterpart: '', used: '',
       ...history,
       ai: Boolean(res.ai),
-      copied: false,
+      copied: sameDraft && previous.copied,
       closing: false,
       confirmSheet: '',
       preview: null,
       approved: false,
       outcomeTag: '',
-      speech: row.status === 'waiting' ? row.sent : (row.advice ? row.advice.speech : ''),
-      reply: '',
-      outcome: ''
+      speech: action === 'ask' ? previous.speech : base,
+      reply: '', outcome: '',
+      ...(sameDraft ? {
+        instruction: previous.instruction, question: action === 'ask' ? '' : previous.question,
+        outcome: previous.outcome, counterpart: previous.counterpart, used: previous.used
+      } : {}),
+      ...(restored ? {
+        speech: typeof restored.speech === 'string' ? restored.speech : base,
+        reply: restored.reply || '', copied: !!restored.copied, question: restored.question || '',
+        instruction: restored.instruction || '', outcome: restored.outcome || '',
+        counterpart: restored.counterpart || '', used: restored.used || ''
+      } : {})
     })
+    this.acceptIncoming()
   },
   async run(action, doneNotice = '') {
     const { busy, exporting, closing, preview, confirmSheet } = this.data
     if (this.gone || busy || exporting || preview || confirmSheet || (closing && action !== 'close')) return
     const { item, facts, goal, unknown, speech, reply, outcome } = this.data
-    const forms = { confirm: { facts, goal, unknown }, sent: { speech }, reply: { reply }, close: { outcome } }
+    const { used, counterpart, question, instruction } = this.data
+    const forms = {
+      confirm: { facts, goal, unknown }, sent: { speech }, edit: { speech }, reply: { reply },
+      close: { outcome, used, counterpart, speech }, shelve: { speech },
+      ask: { question, speech }, revise: { style: instruction, speech }
+    }
     const checks = {
       confirm: [[facts, 1000, '已确认事实'], [goal, 300, '沟通目标']],
+      ask: [[question, 300, '问题']],
+      revise: [[instruction, 300, '要求'], [speech, 1200, '实际发送的话']],
+      edit: [[speech, 1200, '实际发送的话']],
       sent: [[speech, 1200, '实际发送的话']],
       reply: [[reply, 1200, '对方回复']],
       close: [[outcome, 800, '实际结果']]
@@ -175,7 +267,7 @@ Page({
       const size = (value || '').trim().length
       if (!size || size > limit) return notify('请检查' + label + '（1–' + limit + '字）')
     }
-    const generating = ['ai', 'confirm', 'reply'].includes(action)
+    const generating = ['ai', 'confirm', 'reply', 'revise', 'ask'].includes(action)
     this.pasteToken = this.clipboardTask = null
     const mask = this.mask = action !== 'read' && wx.showLoading && wx.hideLoading
       ? { title: generating ? '马哥正在拆局…' : '正在处理…', mask: true } : null
@@ -192,14 +284,20 @@ Page({
         ...(item && action !== 'read' ? { knownTurns: this.data.turns.length } : {})
       })
       if (this.gone) return
+      if (action === 'reply' && this.fromDesk && reply.includes(this.fromDesk)) {
+        getApp()[this.fromToday ? 'consumedToday' : 'consumedReply'] = this.fromDesk
+        this.fromDesk = null
+      }
+      if (action !== 'read') discard('case.' + this.id)
       if (action === 'delete') {
         this.setData({ item: null, turns: [] })
         effect = () => wx.switchTab({ url: '/pages/things/index', success: () => notify('已删除') })
         return
       }
-      this.applyResult(res)
+      this.applyResult(res, action)
       if (action !== 'read') effect = () => {
-        wx.pageScrollTo({ scrollTop: 0, duration: 200 })
+        if (action === 'ask') wx.pageScrollTo({ selector: '#last-answer', duration: 180 })
+        else wx.pageScrollTo({ scrollTop: 0, duration: 200 })
         if (doneNotice) notify(doneNotice)
       }
     } catch (error) {
@@ -242,51 +340,12 @@ Page({
     if (!this.gone && this.data.restoringSheet) this.setData({ restoringSheet: false })
   },
   showCard() {
-    const { item, speech } = this.data
+    const { item } = this.data
     if (!this.canOpenSheet() || item.status === 'draft') return
-    this.openSheet({ preview: require('../../lib/sanitize').sanitize(item, speech) })
+    this.cards = {}
+    this.openSheet({ preview: require('../../lib/sanitize').generic(item) })
   },
-  hideCard() {
-    if (this.gone || !this.data.preview || this.data.busy || this.data.exporting) return
-    this.setData({ preview: null, approved: false })
-  },
-  editCard(e) {
-    if (this.data.exporting || !this.data.preview) return
-    const raw = e.currentTarget.dataset.index
-    if (typeof raw !== 'number' && !(typeof raw === 'string' && /^(0|[1-9]\d*)$/.test(raw))) return
-    const index = Number(raw)
-    const { fields } = this.data.preview
-    if (!Number.isInteger(index) || index < 0 || index >= fields.length || !fields[index]) return
-    const patch = { ['preview.fields[' + index + '].text']: e.detail.value }
-    if (this.data.approved) patch.approved = false
-    this.setData(patch)
-  },
-  approveCard() {
-    if (this.data.preview && !this.data.exporting) this.setData({ approved: !this.data.approved })
-  },
-  async exportCard(e) {
-    const { preview, approved, exporting } = this.data
-    if (this.gone || this.hidden || this.data.busy || !preview || exporting || !approved) return
-    const data = require('../../lib/sanitize').shareText(preview.fields)
-    if (!data) return notify('请保留至少一段内容')
-    this.setData({ exporting: true })
-    try {
-      if (e.currentTarget.dataset.type === 'copy') {
-        await wx.setClipboardData({ data })
-        if (!this.gone && !this.hidden) notify('已抄走 ✓')
-      } else {
-        await require('../../lib/poster').savePoster(this, preview.fields)
-        if (!this.gone && !this.hidden) notify('长图已存到相册')
-      }
-    } catch (err) {
-      if (this.gone || this.hidden) return
-      const reason = err && (err.errMsg || err.message) || ''
-      notify(/内容过长/.test(reason) ? '内容过长，请精简后再保存长图' : /auth|deny|denied/.test(reason)
-        ? '请在微信设置中允许保存到相册' : '导出未完成，预览已保留')
-    } finally {
-      if (!this.gone) this.setData({ exporting: false })
-    }
-  },
+  ...require('../../lib/share-editor'),
   openCloseSheet() {
     if (!this.canOpenSheet() || !['active', 'waiting'].includes(this.data.item.status)) return
     this.openSheet({ closing: true })
@@ -325,16 +384,14 @@ Page({
   submit(e) {
     const action = e.currentTarget.dataset.action
     if (this.hidden || (action === 'close' && !this.data.closing)) return
-    return this.run(action)
+    return this.run(action, action === 'edit' ? '已保存改稿' : action === 'sent' ? '已标记发出，等对方回复' : '')
   },
-  async copyAndSend() { return this.copySpeech(true) },
-  copy() { return this.copySpeech(false) },
-  copySpeech(markSent) {
+  async copy() {
     const { item, speech, busy } = this.data
     if (this.gone || this.hidden || busy || this.clipboardTask || !item || item.status !== 'active') return
     const text = (speech || '').trim()
     if (!text || text.length > 1200) return notify('请检查实际发送的话（1–1200字）')
-    // 两个复制按钮共享一次操作。切页、重新拆局或编辑期间返回的旧结果不能推进状态。
+    // 忽略切页、重新拆局或编辑期间返回的旧结果。复制成功也必须等用户确认已发。
     const task = this.clipboardTask = {}
     return new Promise(resolve => {
       const finish = ok => {
@@ -345,15 +402,10 @@ Page({
           notify('复制失败，请长按选择文字')
         } else if (this.data.speech.trim() !== text) {
           notify('话术已修改，请重新复制')
-        } else if (markSent) {
-          return resolve(this.run('sent', '已复制话术，进入「等回复」'))
         } else {
           this.setData({ copied: true })
-          notify('已仅复制话术')
-          if (this.copyTimer) clearTimeout(this.copyTimer)
-          this.copyTimer = setTimeout(() => {
-            if (!this.gone && this.data.copied) this.setData({ copied: false })
-          }, 1800)
+          notify('已复制，发出后回来标记')
+          this.keepDraft()
         }
         resolve()
       }

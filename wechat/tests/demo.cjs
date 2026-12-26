@@ -38,7 +38,7 @@ global.getApp = () => app
 global.Page = entry => { page = entry }
 global.wx = {
   getStorageSync: () => structuredClone(saved),
-  setStorageSync: (key, value) => { saved = structuredClone(value) },
+  setStorageSync: (key, value) => { if (key !== 'mage.requests.v1') saved = structuredClone(value) },
   showToast() {}, pageScrollTo() {}, switchTab() {},
   navigateTo({ url }) { location = url },
   showModal() { assert.fail('unexpected native modal') }
@@ -66,7 +66,7 @@ const event = (dataset, value) => ({ currentTarget: { dataset }, detail: { value
 // 本套覆盖额度用完后的完整模板链路。正常额度和模型错误见 ai-default.cjs。
 Object.assign(process.env, { DEEPSEEK_API_KEY: 'test-only', DEEPSEEK_MODEL: 'mock',
   MAGE_ALLOWED_OPENIDS: 'owner1', MAGE_AI_DAILY_LIMIT: '0' })
-const tables = { mage_cases: new Map(), mage_turns: new Map(), mage_ai_quota: new Map() }
+const tables = { mage_cases: new Map(), mage_turns: new Map(), mage_ai_quota: new Map(), mage_workspace: new Map() }
 const db = {
   collection(name) {
     const table = tables[name]
@@ -126,7 +126,7 @@ function projectIntegrity() {
     assert.equal(fs.existsSync(path.join(root, removed)), false, removed)
   }
   const appConfig = require('../miniprogram/app.json')
-  const names = ['desk', 'things', 'ideas', 'detail', 'profile', 'chat-import']
+  const names = ['desk', 'things', 'ideas', 'today', 'play', 'detail', 'align', 'library', 'calendar', 'settings', 'profile', 'chat-import']
   const routes = names.map(name => 'pages/' + name + '/index')
   assert.deepEqual(appConfig.pages, routes)
   const check = file => {
@@ -142,14 +142,14 @@ function projectIntegrity() {
     }
   }
   assert(!appConfig.tabBar.custom)
-  assert.deepEqual(appConfig.tabBar.list.map(tab => tab.pagePath), routes.slice(0,3))
+  assert.deepEqual(appConfig.tabBar.list.map(tab => tab.pagePath), routes.slice(0,4))
   appConfig.tabBar.list.forEach((tab, index) => {
     for (const [key, suffix] of [['iconPath','.png'],['selectedIconPath','-active.png']]) {
       assert.equal(tab[key], 'assets/tabs/' + names[index] + suffix)
       check(tab[key])
     }
   })
-  console.log('PASS: SDK, source maps, deleted templates, six routes, native icons and static resources')
+  console.log('PASS: SDK, source maps, deleted templates, all routes, native icons and static resources')
 }
 
 async function offlineStartup() {
@@ -197,7 +197,7 @@ async function test() {
   desk.onShow()
   await tick()
   assert.equal(desk.example, undefined)
-  assert.equal(desk.data.examples, undefined)
+  assert.deepEqual(desk.data.examples, ['临时加活', '被催进度', '突然背锅', '消息没回', '要做汇报', '开会前救急'])
   assert.equal(desk.data.input, '')
   assert.equal(desk.data.goal, '')
   assert.deepEqual(desk.data.goalOptions, ['看懂对方', '高情商回复', '推进事情', '缓和关系', '委婉拒绝', '维护利益'])
@@ -376,6 +376,10 @@ async function test() {
     fillRect() {}, strokeRect() {}, translate() {}, rotate() {}, save() {}, restore() {} }
   require('../miniprogram/lib/poster').draw({ getContext: () => ctx }, preview.fields)
   privateParts.forEach(raw => assert(!drawn.join('').includes(raw)))
+  drawn.length = 0
+  require('../miniprogram/lib/poster').draw({ getContext: () => ctx }, [{ label: '话术', text: '甲'.repeat(21) + '好。' }])
+  assert(drawn.includes('甲'.repeat(21)) && drawn.includes('好。'))
+  assert(!drawn.includes('。'))
   let copied = ''
   wx.setClipboardData = ({ data }) => { copied = data }
   detail.setData({ item: { ...secret, status: 'active' }, speech: source })

@@ -1,0 +1,2 @@
+@import "../detail/index.wxss";
+.quote { margin: 32rpx 0; font-size: 38rpx; line-height: 1.55; font-weight: 700; }

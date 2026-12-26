@@ -1,5 +1,6 @@
 const { request, storageMode, present, displayDate, notify } = require('../../lib/store')
 const { goalOptions } = require('../../lib/flow')
+const { waitingAge } = require('../../lib/dates')
 const { restyle, tones, caseScene } = require('../../lib/engine')
 const { recall, stash, discard } = require('../../lib/drafts')
 
@@ -79,6 +80,8 @@ Page({
     if (item) {
       const date = displayDate(item.updated)
       if (date !== item.date) this.setData({ 'item.date': date })
+      const waited = waitingAge(item)
+      if (waited !== this.data.waited) this.setData({ waited })
     }
     showMask(this.mask)
     const effect = this.pendingEffect
@@ -214,7 +217,7 @@ Page({
     const sameDraft = action === 'ask' || action === 'edit'
     const scene = caseScene(row)
     this.setData({
-      item: row,
+      item: row, waited: waitingAge(row),
       scene: scene ? scene.label : '',
       expanded: action === 'ask' ? 'ask' : '',
       instruction: '', question: '', counterpart: '', used: '',

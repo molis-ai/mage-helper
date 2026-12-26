@@ -43,4 +43,12 @@ function describe(event) {
   return start.slice(5) + (event.allDay ? ' 全天' : ' ' + clock(event.start)) +
     (start === end && event.allDay ? '' : ' – ' + (end === start ? '' : end.slice(5) + ' ') + (event.allDay ? '' : clock(event.end)))
 }
-module.exports = { calendar, intersects, move, month, day, clock, stamp, describe }
+function waitingAge(row, now = Date.now()) {
+  if (row.status !== 'waiting') return ''
+  const hours = Math.floor((now - (row.sentAt || row.updated)) / 3600000)
+  if (!Number.isFinite(hours)) return '等回复'
+  if (hours < 1) return '刚发出'
+  if (hours < 48) return '已等 ' + hours + ' 小时'
+  return '已等约 ' + Math.floor(hours / 24) + ' 天'
+}
+module.exports = { calendar, intersects, move, month, day, clock, stamp, describe, waitingAge }

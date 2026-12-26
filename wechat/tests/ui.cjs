@@ -228,6 +228,7 @@ async function main() {
       await snap('copied')
       await act('[data-action="sent"]')
       assert.equal(page.data.item.status, 'waiting')
+      assert((await tab.locator('.tag.waiting').innerText()).includes('刚发出'))
       await snap('wait')
       await act('[data-key="reply"]', '好，那明天再安排。')
       await act('[data-action="reply"]')

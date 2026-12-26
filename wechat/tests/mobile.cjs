@@ -336,11 +336,12 @@ async function main() {
 
   const thread = {
     id: 'abc',
+    scene: '要做汇报',
     updatedAt: Date.now(),
     status: 'waiting',
     pick: 0,
     edits: { 0: '改过的回复' },
-    draft: { judge: '判断', step: '建议', slips: [{ goal: '保排期', speech: '初稿' }] },
+    draft: { judge: '判断', step: '建议', slips: [{ goal: '接着往下推', speech: '初稿' }] },
     turns: [
       { who: 'them', text: '旧版起因' },
       { who: 'mage', text: '批注' },
@@ -356,6 +357,29 @@ async function main() {
   assert.equal(old.turns[0].reply, '对方回复')
   assert.equal(old.item.sent, '改过的回复')
   assert.equal(storage.get('threads.v1')[0], thread)
+  const legacyDetail = page('detail')
+  legacyDetail.onLoad({ id: 'legacy_abc' })
+  await tick()
+  assert.equal(legacyDetail.data.scene, '要做汇报')
+  assert.equal(legacyDetail.data.waited, '刚发出')
+  const realClock = Date.now
+  try {
+    Date.now = () => thread.updatedAt + 26 * 3600000
+    await request({ id: 'legacy_abc', action: 'notes', version: old.item.version, form: { notes: '等他确认' } })
+    const waiting = page('today')
+    waiting.onLoad()
+    await waiting.onShow()
+    assert.equal(waiting.data.waiting[0].waited, '已等 26 小时')
+    Date.now = () => thread.updatedAt + 50 * 3600000
+    legacyDetail.onShow()
+    assert.equal(legacyDetail.data.waited, '已等约 2 天')
+  } finally {
+    Date.now = realClock
+  }
+  await legacyDetail.run('read')
+  field(legacyDetail, 'reply', '还有哪些需要说明的？')
+  await legacyDetail.run('reply')
+  assert.equal(legacyDetail.data.speech, plays[4].follow)
   await secondPass()
   app.globalData.mode = 'cloud'
   assert.throws(importLegacy)

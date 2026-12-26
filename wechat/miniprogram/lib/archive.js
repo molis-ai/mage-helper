@@ -1,5 +1,6 @@
 const { request, storageMode, readProfile, caseKey } = require('./store')
 const { create } = require('./flow')
+const { plays } = require('./engine')
 const { allCases, getBook } = require('./records')
 const { recall, stash } = require('./drafts')
 const ideas = require('./ideas')
@@ -18,7 +19,9 @@ function convert(thread) {
   const original = slip.speech
   const speech = typeof edits[pick] === 'string' ? edits[pick] : original
   const ref = ideas.find(i => i.id === thread.ideaId)
-  const item = create({ input: turns[0].text, goal: slip.goal, idea: ref ? ref.title : '' })
+  // 多轮对话的「接着往下推」等目标不含场景信息，不能靠它恢复手选场景。
+  const scene = plays.some(p => p.label === thread.scene) ? thread.scene : ''
+  const item = create({ input: turns[0].text, goal: slip.goal, scene, idea: ref ? ref.title : '' })
   if (![draft.judge, draft.step, original, speech].every(s => typeof s === 'string' && s.length <= 1200)) throw Error()
   Object.assign(item, {
     _id: 'legacy_' + id, updated: updatedAt, edited: speech,
@@ -37,7 +40,7 @@ function convert(thread) {
   }
   item.count = logs.length
   if (item.count > 40 || (status === 'waiting' && !sent)) throw Error()
-  if (sent) Object.assign(item, { status: 'waiting', sent: sent.text, sentAt: sent.at || updatedAt })
+  if (sent) Object.assign(item, { status: 'waiting', sent: sent.text, sentAt: Number.isSafeInteger(sent.at) && sent.at > 0 ? sent.at : updatedAt })
   if (status === 'closed') {
     item.closedFrom = item.status
     item.status = 'closed'

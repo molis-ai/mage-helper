@@ -12,7 +12,7 @@
 
   <block wx:if="{{item}}">
     <view class="row">
-      <text class="tag {{item.status}}">{{item.label}}</text>
+      <text class="tag {{item.status}}">{{item.label}}{{waited ? ' · ' + waited : ''}}</text>
       <text class="hint">{{cloud ? '' : '离线体验 · '}}{{item.date}}</text>
     </view>
 

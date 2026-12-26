@@ -1,5 +1,5 @@
 const { lifecycle } = require('../../lib/records')
-const { day, describe } = require('../../lib/dates')
+const { day, describe, waitingAge } = require('../../lib/dates')
 const ideas = require('../../lib/ideas')
 const { badge } = require('../../lib/badge')
 const { rescue, recall, stash, discard } = require('../../lib/drafts')
@@ -66,7 +66,7 @@ Page({
     const idea = ideas[Math.floor(Date.UTC(date.getFullYear(),date.getMonth(),date.getDate()) / 86400000) % ideas.length]
     this.setData({
       date: (date.getMonth() + 1) + ' 月 ' + date.getDate() + ' 日 · 周' + '日一二三四五六'[date.getDay()],
-      actions, waitTitles: waiting.map(c => c.title + ' · ' + (c.person || c.date)), waiting: waiting.slice(0,3), waitCount: waiting.length, events, risks, candidates, idea
+      actions, waitTitles: waiting.map(c => c.title + ' · ' + (c.person || c.date)), waiting: waiting.slice(0,3).map(row => ({ ...row, waited: waitingAge(row, now) })), waitCount: waiting.length, events, risks, candidates, idea
     })
   },
   expand() { this.setData({ expanded: !this.data.expanded }) },

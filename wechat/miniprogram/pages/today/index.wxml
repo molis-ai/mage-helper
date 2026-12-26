@@ -47,8 +47,8 @@
     <block wx:if="{{waiting.length}}">
       <view class="row section-head"><text class="section-title">等回复 · {{waitCount}}</text><text class="link" bindtap="waits">看全部 ›</text></view>
       <navigator class="slot" wx:for="{{waiting}}" wx:key="_id" url="/pages/detail/index?id={{item._id}}">
-        <view class="grow"><view class="headline">{{item.title}}</view><view class="hint">{{item.date}}</view></view>
-        <text wx:if="{{item.overdue}}" class="wait-hint">超过一天</text><text class="slot-arrow">›</text>
+        <view class="grow"><view class="headline">{{item.title}}</view><view class="hint">{{item.waited}}</view></view>
+        <text wx:if="{{item.overdue}}" class="wait-hint">可跟进</text><text class="slot-arrow">›</text>
       </navigator>
     </block>
     <block wx:if="{{candidates.length}}">

@@ -4,7 +4,7 @@ set -eu
 out="${1:?指定新目录}"
 mkdir "$out"
 cp cloudbaserc.json "$out/"
-for fn in mageCases mageChatOcr; do
+for fn in mageCases mageChatOcr mageSpeech; do
   dest="$out/cloudfunctions/$fn"
   mkdir -p "$dest"
   rsync -a --exclude '.bin/' --exclude '.package-lock.json' --exclude '*.map' --exclude '.DS_Store' \

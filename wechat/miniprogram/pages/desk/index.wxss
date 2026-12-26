@@ -52,3 +52,59 @@ textarea.goal-input { height: 80rpx; }
 .append-line { display: flex; background: #e8f2fc; padding: 12rpx 16rpx; color: #21578f; font-size: 25rpx; margin-bottom: 14rpx; border-radius: 14rpx; }
 .resume { display: flex; align-items: center; gap: 20rpx; padding: 16rpx 22rpx; background: #fff1c2; margin: 14rpx 0 24rpx; border-radius: 14rpx; border-left: 8rpx solid #ffc933; }
 .resume .headline { font-size: 29rpx; }
+
+.board .voice-tools button.chip {
+  margin-left: 8rpx;
+  padding: 0 12rpx;
+  white-space: nowrap;
+}
+.board .voice-tools .voice-key {
+  background: #fff3c4;
+}
+.board .voice-tools .voice-key.active {
+  background: #ffc933;
+}
+.mic {
+  position: relative;
+  width: 10rpx;
+  height: 18rpx;
+  border-radius: 10rpx;
+  background: currentColor;
+  margin: -6rpx 15rpx 0 6rpx;
+}
+.mic::before, .mic::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.mic::before {
+  top: 9rpx;
+  width: 18rpx;
+  height: 11rpx;
+  border: 3rpx solid currentColor;
+  border-top: 0;
+  border-radius: 0 0 12rpx 12rpx;
+}
+.mic::after {
+  top: 22rpx;
+  width: 3rpx;
+  height: 6rpx;
+  background: currentColor;
+}
+.speech-panel {
+  margin-top: 14rpx;
+  padding: 16rpx 20rpx;
+  font-size: 25rpx;
+  line-height: 1.6;
+  background: #fff3c4;
+  border-radius: 14rpx;
+}
+.speech-panel.discard {
+  background: #ffe7df;
+  color: #962e13;
+}
+.speech-countdown {
+  color: #962e13;
+  font-weight: 800;
+}

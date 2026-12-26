@@ -17,6 +17,14 @@
       "timeout": 30,
       "installDependency": false,
       "memorySize": 1024
+    },
+    {
+      "name": "mageSpeech",
+      "runtime": "Nodejs24.11",
+      "handler": "index.main",
+      "timeout": 20,
+      "installDependency": false,
+      "memorySize": 1024
     }
   ]
 }

@@ -2,6 +2,7 @@ const { request, storageMode, notify, readProfile, unverified } = require('../..
 const { goalOptions, speakers } = require('../../lib/flow')
 const { firstPage, loadSummary, validSnapshot, currentPage, timePatch, setChanged, listTime } = require('../../lib/desk')
 const { importChat } = require('../../lib/ocr')
+const speech = require('../../lib/speech')
 const { plays, lookup } = require('../../lib/engine')
 const { stash, recall, discard } = require('../../lib/drafts')
 const allGoals = goalOptions.concat(...plays.map(p => p.options.map(o => o.goal)))
@@ -19,8 +20,8 @@ function goalPatch(goal) {
 }
 
 Page({
-  file() { require('../../lib/messages').importFile(this, 'chat') },
-  scanChat() { return importChat(this, 'chat', 1500) },
+  file() { if (!this.data.voiceState) require('../../lib/messages').importFile(this, 'chat') },
+  scanChat() { if (!this.data.voiceState) return importChat(this, 'chat', 1500) },
   setChat(chat) {
     this.setData({ chat, ...scenePatch(this.data, this.data.input, chat) })
   },
@@ -34,8 +35,19 @@ Page({
     if (patch.scene !== undefined && this.data.quickGoals.some(o => o.goal === this.data.goal)) Object.assign(patch, goalPatch(''))
     this.setData({ manual, ...patch })
   },
-  scan() { return importChat(this, 'input', 1500) },
+  voiceStart(e) { speech.start(this, e) },
+  voiceMove(e) { speech.move(this, e) },
+  voiceEnd() { speech.release(this) },
+  voiceInterrupted() {
+    if (this.voiceTarget || ['starting', 'recording'].includes(this.data.voiceState)) speech.cancel(this)
+  },
+  voiceTap() { speech.tap(this) },
+  dismissVoice() { speech.cancel(this) },
+  scan() {
+    if (!this.data.voiceState) return importChat(this, 'input', 1500)
+  },
   data: {
+    ...speech.initial,
     mode: '',
     profileTag: '调教马哥',
     scene: '', manual: '', quickGoals: [], eventId: '', choices: ['自动识别', ...plays.map(p => p.label)],
@@ -65,6 +77,7 @@ Page({
     })
   },
   onHide() {
+    speech.cancel(this)
     const { input, goal, person, project, idea, eventId, chat, speaker, manual } = this.data
     if (this.data.mode === storageMode()) {
       if (input || goal || person || project || idea || chat || manual) stash('desk', { input, goal, person, project, idea, eventId, chat, speaker, manual })
@@ -74,7 +87,7 @@ Page({
     this.hidden = true
     this.listToken = null
   },
-  onUnload() { this.gone = true; this.listToken = null },
+  onUnload() { this.gone = true; this.listToken = null; speech.cancel(this) },
   onShow() {
     this.hidden = false
     const app = getApp()
@@ -82,6 +95,7 @@ Page({
     const { tone, who, where, with: contacts } = readProfile()
     const profileTag = tone || (who || where || contacts.length ? '已设偏好' : '调教马哥')
     const mode = storageMode()
+    if (mode === 'cloud') speech.refreshPermission(this)
     const patch = { mode, profileTag }
     if (app.preferenceError) notify('读取偏好失败，当前仅用本机')
     if (this.savedWhileHidden) {
@@ -168,7 +182,7 @@ Page({
   retry() { this.loadList(true) },
   setInput(value) { this.setData({ ...inputPatch(value), ...scenePatch(this.data, value) }) },
   pasteInput() {
-    if (this.data.busy) return
+    if (this.data.busy || this.data.voiceState) return
     const token = this.pasteToken = {}
     const active = () => this.pasteToken === token && !this.gone && !this.hidden && !this.data.busy
     wx.getClipboardData({
@@ -186,7 +200,7 @@ Page({
   },
   clearMeeting() { this.setData({ eventId: '' }) },
   clearInput() {
-    if (this.data.busy) return
+    if (this.data.busy || this.data.voiceState) return
     this.setInput('')
     if (this.data.eventId) this.clearMeeting()
   },
@@ -227,7 +241,7 @@ Page({
     }
   },
   attachReply(e) {
-    if (this.data.busy) return
+    if (this.data.busy || this.data.voiceState) return
     const input = this.data.input.trim()
     if (input.length > 1200) return notify('回复请精简至 1200 字以内')
     if (!input) return
@@ -240,7 +254,7 @@ Page({
   async create(draft) {
     draft = draft === true
     const { input, goal, person, project, idea, busy } = this.data
-    if (busy || this.hidden || this.gone) return
+    if (busy || this.data.voiceState || this.hidden || this.gone) return
     const chat = this.data.chat.trim()
     if (!input.trim() && !chat) return notify('先描述情况或导入聊天')
     if (!draft && !goal.trim()) return notify('请选择或填写沟通目标')

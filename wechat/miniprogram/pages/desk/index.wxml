@@ -23,10 +23,18 @@
   <view class="board">
     <view class="row">
       <text class="headline">对方说了什么</text>
-      <view class="row-start import-tools">
-        <button class="chip mini action-chip scan" bindtap="scan" disabled="{{busy}}">导入截图</button>
-        <button class="chip mini action-chip" bindtap="pasteInput" disabled="{{busy}}">粘贴</button>
+      <view class="row-start import-tools voice-tools">
+        <button wx:if="{{mode === 'cloud'}}" class="chip mini action-chip voice-key {{voiceState === 'recording' ? 'active' : ''}}"
+          bindtap="voiceTap" bindtouchstart="voiceStart" catchtouchmove="voiceMove" bindtouchend="voiceEnd" bindtouchcancel="voiceInterrupted"
+          disabled="{{busy}}" hover-class="none"><view class="mic"></view>按住说话</button>
+        <button class="chip mini action-chip scan" bindtap="scan" disabled="{{busy || !!voiceState}}">导入截图</button>
+        <button class="chip mini action-chip" bindtap="pasteInput" disabled="{{busy || !!voiceState}}">粘贴</button>
       </view>
+    </view>
+    <view wx:if="{{voiceState}}" class="speech-panel {{voiceCancel ? 'discard' : ''}}">
+      <view wx:if="{{voiceState === 'recording'}}"><text wx:if="{{voiceCountdown}}" class="speech-countdown">还剩 {{voiceCountdown}} 秒</text><text wx:else>{{voiceSeconds}} 秒</text> · {{voiceCancel ? '松开取消' : '松开转文字，上滑取消'}}</view>
+      <view wx:elif="{{voiceState === 'sending'}}" class="row">正在转文字…<text class="link" bindtap="dismissVoice">停止等待</text></view>
+      <view wx:else>{{voiceState === 'starting' ? '准备中…' : '正在转文字…'}}</view>
     </view>
     <textarea
       class="raw"
@@ -35,7 +43,7 @@
       value="{{inputText}}"
       data-key="input"
       bindinput="field"
-      disabled="{{busy}}"
+      disabled="{{busy || !!voiceState}}"
     />
     <view class="hint gap-xs" wx:if="{{mode === 'cloud'}}">导入截图会把整张图片交给模型识别，请先遮挡隐私。</view>
     <view class="row">
@@ -44,7 +52,7 @@
         <text wx:else>＋ 补充背景{{chat || person || project ? '（已填）' : '（选填）'}}</text>
       </button>
       <view class="row-start">
-        <text wx:if="{{hasInput && !busy}}" class="clear-btn" bindtap="clearInput">清空</text>
+        <text wx:if="{{hasInput && !busy && !voiceState}}" class="clear-btn" bindtap="clearInput">清空</text>
         <text class="hint">{{inputLen}} / 1500</text>
       </view>
     </view>
@@ -53,8 +61,8 @@
       <view class="row gap-sm">
         <text class="headline">补充聊天</text>
         <view class="row-start import-tools">
-          <button class="chip" bindtap="scanChat" disabled="{{busy}}">导入截图</button>
-          <button class="chip" bindtap="file" disabled="{{busy}}">选文件</button>
+          <button class="chip" bindtap="scanChat" disabled="{{busy || !!voiceState}}">导入截图</button>
+          <button class="chip" bindtap="file" disabled="{{busy || !!voiceState}}">选文件</button>
         </view>
       </view>
       <textarea class="field short gap-sm" value="{{chat}}" maxlength="1500" data-key="chat" bindinput="field" placeholder="聊天记录和自己的描述分开写，可只贴聊天" disabled="{{busy}}"/>
@@ -82,7 +90,7 @@
 
     <block wx:if="{{hasInput}}">
       <block wx:for="{{recent}}" wx:key="_id">
-        <view wx:if="{{item.status === 'waiting'}}" class="append-line" data-id="{{item._id}}" bindtap="attachReply">
+        <view wx:if="{{item.status === 'waiting' && !voiceState}}" class="append-line" data-id="{{item._id}}" bindtap="attachReply">
           <text class="grow ellipsis">接到「{{item.title}}」</text> 作为回复 ›
         </view>
       </block>
@@ -123,10 +131,10 @@
       hover-class="btn-hover"
       bindtap="create"
       loading="{{busy}}"
-      disabled="{{busy}}"
+      disabled="{{busy || !!voiceState}}"
     >{{busy ? '马哥正在拆局…' : '帮我想一句'}}</button>
     <view wx:if="{{mode === 'cloud'}}" class="hint gap-xs">云端保存事情，向模型发送内容仅用于生成建议，包含你的偏好。请先隐去敏感信息。</view>
-    <view wx:if="{{hasInput || chat}}" class="quiet-action" bindtap="saveDraft">先记下来，稍后核对事实 ›</view>
+    <view wx:if="{{(hasInput || chat) && !voiceState}}" class="quiet-action" bindtap="saveDraft">先记下来，稍后核对事实 ›</view>
   </view>
 
   <block wx:if="{{!hasInput && !chat}}">

@@ -1,0 +1,11 @@
+{
+  "name": "mage-speech",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "dependencies": {
+    "@cloudbase/node-sdk": "4.2.3",
+    "tencentcloud-sdk-nodejs-asr": "4.1.365"
+  },
+  "engines": { "node": ">=24" }
+}

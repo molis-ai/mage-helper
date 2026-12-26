@@ -1,0 +1,54 @@
+<import src="../../lib/search.wxml"/>
+<import src="../../lib/list.wxml"/>
+<view class="screen">
+  <view class="row">
+    <view class="row-start">
+      <view class="page-title">我的事情</view>
+      <text class="sticker soft">{{counts[0] || 0}} 件</text>
+    </view>
+    <navigator class="nav-primary-sm" hover-class="btn-hover" open-type="switchTab" url="/pages/desk/index">＋ 救个急</navigator>
+  </view>
+
+  <view class="hint gap-xs">点进任意事项可继续对齐、抄话或贴对方回复</view>
+
+  <template is="searchBox" data="{{term, placeholder: '搜索标题、目标、人物或项目…'}}"/>
+
+  <scroll-view scroll-x="true" class="filter-scroll" enable-flex="true">
+    <view
+      wx:for="{{filters}}"
+      wx:key="*this"
+      data-index="{{index}}"
+      class="filter-pill {{filter === index ? 'selected' : ''}}"
+      bindtap="select"
+    >
+      <text>{{item}}</text>
+      <text class="filter-count">{{counts[index] || 0}}</text>
+    </view>
+  </scroll-view>
+
+  <template is="rows" data="{{items: items}}"/>
+
+  <view wx:if="{{error}}" class="alert gap" bindtap="retry">{{error}} · 点此重试</view>
+  <view wx:elif="{{loading}}" class="empty-box">
+    <view class="empty-sub">正在读取事情列表…</view>
+  </view>
+  <view wx:elif="{{!items.length && !loadingMore}}" class="empty-box">
+    <block wx:if="{{counts[0] > 0}}">
+      <view class="empty-title">当前筛选下没有匹配的事情</view>
+      <view class="empty-sub">换个状态标签，或清空关键词看看。</view>
+      <view class="empty-actions">
+        <button class="chip action-chip" bindtap="resetFilter">查看全部事情</button>
+      </view>
+    </block>
+    <block wx:else>
+      <view class="empty-title">还没有记录过事情</view>
+      <view class="empty-sub">把眼前那件棘手的事丢给马哥，自动建档并保留每轮回复。</view>
+      <view class="empty-actions">
+        <navigator class="nav-primary-sm" hover-class="btn-hover" open-type="switchTab" url="/pages/desk/index">去救个急 →</navigator>
+      </view>
+    </block>
+  </view>
+
+  <view wx:if="{{loadingMore}}" class="hint gap">正在加载更多…</view>
+  <button wx:elif="{{more && !refreshing}}" class="secondary gap" bindtap="next">加载更早的事情</button>
+</view>

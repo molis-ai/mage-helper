@@ -1,0 +1,24 @@
+<template name="rows">
+  <navigator
+    wx:for="{{items}}"
+    wx:key="_id"
+    class="card entry"
+    hover-class="card-hover"
+    url="/pages/detail/index?id={{item._id}}"
+  >
+    <view class="row">
+      <view class="row-start">
+        <text class="tag {{item.status}}">{{item.label}}</text>
+        <text wx:if="{{item.overdue}}" class="wait-hint">已等超过 1 天</text>
+      </view>
+      <text class="hint">{{item.date}} ›</text>
+    </view>
+    <view class="headline gap-sm">{{item.title}}</view>
+    <view wx:if="{{item.goal}}" class="sub gap-xs">目标：{{item.goal}}</view>
+    <view wx:if="{{item.project || item.person || item.count}}" class="row-start gap-xs">
+      <text wx:if="{{item.person}}" class="meta-pill">人 · {{item.person}}</text>
+      <text wx:if="{{item.project}}" class="meta-pill">项 · {{item.project}}</text>
+      <text wx:if="{{item.count}}" class="meta-pill turns">跟进 {{item.count}} 轮</text>
+    </view>
+  </navigator>
+</template>

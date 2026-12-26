@@ -1,0 +1,25 @@
+<view class="screen">
+  <view class="row">
+    <text class="page-title">我的战场与马哥</text>
+    <text class="link-muted" bindtap="reset">重置</text>
+  </view>
+  <view class="sub gap-xs">都可以跳过，按你的处境选几项，马哥给的建议会更贴合你。</view>
+  <view class="board">
+    <block wx:for="{{groups}}" wx:key="key" wx:for-item="group">
+      <view class="headline gap-sm">{{group.title}}</view>
+      <view class="chip-row">
+        <button wx:for="{{group.choices}}" wx:key="label" class="chip {{item.selected ? 'active' : ''}}"
+          data-key="{{group.key}}" data-label="{{item.label}}" bindtap="pick">{{item.label}}</button>
+      </view>
+    </block>
+    <view class="label">
+      <text class="preview-title">风格预览</text>
+    </view>
+    <view class="hint">场景：「老板催进度，活还没干完，怎么回？」</view>
+    <view class="mage-bubble">
+      <image src="/assets/mage.jpg" mode="aspectFill" class="avatar-sm"/>
+      <view class="bubble-body warm">{{example}}</view>
+    </view>
+    <button class="primary gap" hover-class="btn-hover" bindtap="save">保存偏好</button>
+  </view>
+</view>

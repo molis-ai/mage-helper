@@ -1,0 +1,169 @@
+const { storageMode, present } = require('../../lib/store')
+const {
+  firstPage, currentPage, pageGuard, validSnapshot, listTime, timePatch, setChanged,
+  pageSize, validBatch, nextBatch
+} = require('../../lib/desk')
+const filters = ['全部', '待确认', '待行动', '等回复', '已结案']
+
+// 发生偏移漂移时，从头读到用户请求的那一页。全部通过校验后才替换视图。
+async function readPages(page, limit, active) {
+  const { items } = await page.first
+  if (!active()) return
+  const ids = new Set()
+  if (!validBatch(items, ids)) throw new Error('列表仍在变化，请重试')
+  const rows = items.map(present)
+  let more = items.length === pageSize
+  while (more && rows.length < limit) {
+    const batch = await nextBatch(rows, ids, page.mode, active, () => rows.length + pageSize < limit)
+    if (!batch) return null
+    rows.push(...batch.map(present))
+    more = batch.length === pageSize
+  }
+  return { rows, more }
+}
+
+Page({
+  data: {
+    filters,
+    filter: 0,
+    counts: [0, 0, 0, 0, 0],
+    term: '',
+    items: [],
+    loading: false,
+    refreshing: false,
+    loadingMore: false,
+    more: false,
+    error: ''
+  },
+  onShow() {
+    // 自动刷新保留未完成的恢复目标，主动下拉则从第一页开始。
+    return this.load(false, false, this.reloadLimit)
+  },
+  onUnload() {
+    this.token = null
+    clearTimeout(this.searchTimer)
+  },
+  onReachBottom() { if (this.data.more) this.load(true) },
+  async onPullDownRefresh() {
+    try { await this.load(false, true) }
+    finally { if (wx.stopPullDownRefresh) wx.stopPullDownRefresh() }
+  },
+  discardInvalid() {
+    if (!this.page || validSnapshot(this.page)) return {}
+    this.page = null
+    this.loadedFirst = null
+    this.reloadLimit = 0
+    this.all = []
+    return { items: [], counts: [0, 0, 0, 0, 0], more: false }
+  },
+  async load(append, refresh = false, recovery = 0) {
+    const { loading, refreshing, loadingMore, more } = this.data
+    if (append && (loading || refreshing || loadingMore || !more)) return
+    const mode = storageMode()
+    const app = getApp()
+    // 翻页依赖已展示的首批，不能把旧偏移量用于另一批数据。
+    if (append && this.reloadLimit) return this.load(false, true, this.reloadLimit)
+    if (append && !validSnapshot(this.page)) return this.load(false)
+    if (!append && !refresh && (loadingMore || this.retryAppend) && validSnapshot(this.page) &&
+      app.caseList === this.page && this.loadedFirst !== this.page.first && Date.now() < this.page.until) {
+      setChanged(this, timePatch(this.data.items, 'items'))
+      return
+    }
+    // 首页重读失败会移除共享首批。切回时从头恢复到原目标页，
+    // 自动刷新再次失败也保留目标，直到成功、主动下拉或快照失效。
+    if (!validSnapshot(this.page)) recovery = 0
+    else if (!append && !refresh && (loadingMore || this.retryAppend) &&
+      (this.page.failed || !app.caseList)) recovery = this.all.length + pageSize
+    this.reloadLimit = recovery
+    const sameFirst = this.page && this.loadedFirst === this.page.first
+    const extend = append && sameFirst &&
+      !(app.caseList && app.caseList !== this.page && currentPage(app.caseList))
+    // 首页可能在同一句柄内替换首批。保留加载更多的目标条数，
+    // 从新首批读到目标页后整体替换，不把新首批单独提交给视图。
+    const page = extend ? this.page : firstPage(mode, refresh)
+    if (!append && page === this.page && sameFirst && (!this.data.error || this.retryAppend) && !loading && !refreshing) {
+      // 命中时保留在途翻页，筛选外的行在下次展示时重新计算时间。
+      setChanged(this, timePatch(this.data.items, 'items'))
+      return
+    }
+    if (!append && loadingMore && this.token && this.token.first === page.first) return
+    const first = page.first
+    const token = this.token = { first }
+    const guard = pageGuard(page, extend)
+    const active = () => token === this.token && first === page.first && guard() === 'current'
+    this.retryAppend = false
+    if (append) {
+      setChanged(this, { loadingMore: true, error: '' })
+    } else {
+      const reset = this.discardInvalid()
+      const keep = !!(this.all && this.all.length)
+      setChanged(this, { ...reset, loading: !keep, refreshing: keep, loadingMore: false, error: '' })
+    }
+    const done = { loading: false, refreshing: false, loadingMore: false }
+    let result, failure
+    try {
+      if (extend) {
+        const ids = new Set(this.all.map(row => row._id))
+        const items = await nextBatch(this.all, ids, mode, active)
+        if (items) result = { rows: items.map(present), more: items.length === pageSize }
+      } else {
+        const limit = append ? this.all.length + pageSize : this.reloadLimit || pageSize
+        result = await readPages(page, limit, active)
+        if (!append && result === null) throw new Error('列表仍在变化，请重试')
+      }
+    } catch (error) {
+      failure = error.message
+    }
+    const status = guard(true)
+    if (token !== this.token) return
+    if (status === 'stale' || first !== page.first) failure = '列表已变化，请刷新'
+    if (append && !failure && !result) {
+      // 仅去重会漏掉移到列表顶部的记录。一次重读仍冲突时保留旧列表并提示重试。
+      return this.load(false, true, this.all.length + pageSize)
+    }
+    if (failure || !result) {
+      if (!append && app.caseList === page && first === page.first) app.caseList = null
+      // 首页替换首批后即使重读失败，也须保留用户请求的下一页。
+      const replaced = first !== page.first && validSnapshot(page)
+      this.retryAppend = append && (status !== 'stale' || replaced)
+      const reset = this.discardInvalid()
+      const times = this.page ? timePatch(this.data.items, 'items') : {}
+      setChanged(this, { ...reset, ...times, ...done, error: failure || '读取失败，请重试' })
+      return
+    }
+    const { rows } = result
+    this.reloadLimit = 0
+    this.all = extend ? this.all.concat(rows) : rows
+    this.page = page
+    this.loadedFirst = first
+    this.filterItems({ ...done, more: result.more })
+  },
+  next() { if (this.data.more) return this.load(true) },
+  retry() { return this.load(this.retryAppend, !this.retryAppend, this.reloadLimit) },
+  filterItems(patch = {}) {
+    clearTimeout(this.searchTimer)
+    const reset = this.discardInvalid()
+    const { term, filter } = { ...this.data, ...patch }
+    const list = this.all || []
+    const q = term.trim().toLowerCase()
+    const counts = [0, 0, 0, 0, 0]
+    const items = []
+    const now = Date.now()
+    for (const row of list) {
+      if (q && ![row.title, row.person, row.project, row.goal].join(' ').toLowerCase().includes(q)) continue
+      const index = filters.indexOf(row.label)
+      counts[0]++
+      if (index > 0) counts[index]++
+      if (!filter || index === filter) items.push({ ...row, ...listTime(row, now) })
+    }
+    this.setData({ ...patch, ...reset, items, counts })
+  },
+  search(e) {
+    clearTimeout(this.searchTimer)
+    this.setData({ term: e.detail.value })
+    this.searchTimer = setTimeout(() => this.filterItems(), 150)
+  },
+  clearSearch() { this.filterItems({ term: '' }) },
+  select(e) { this.filterItems({ filter: Number(e.currentTarget.dataset.index) }) },
+  resetFilter() { this.filterItems({ filter: 0, term: '' }) }
+})

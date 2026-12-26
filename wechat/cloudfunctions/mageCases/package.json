@@ -1,0 +1,12 @@
+{
+  "name": "mage-cases",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "dependencies": {
+    "@cloudbase/node-sdk": "4.2.3"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

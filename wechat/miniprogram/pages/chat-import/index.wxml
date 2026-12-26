@@ -1,0 +1,96 @@
+<view class="screen chat-review {{canUndo ? 'with-undo' : ''}}">
+  <canvas wx:if="{{localSupported}}" class="ocr-buffer" type="webgl" id="ocr-gl"></canvas>
+  <canvas wx:if="{{localSupported}}" class="ocr-buffer" type="2d" id="ocr-pixels"></canvas>
+  <view class="row">
+    <view class="page-title">{{rows.length ? '核对聊天内容' : '导入微信聊天截图'}}</view>
+  </view>
+  <view class="hint gap-xs">{{rows.length ? '请对照原图核对文字和发言人，确认后才会填入。' : '请先遮住姓名、电话等隐私信息，截图仅用于提取文字，不会保存原图。'}}</view>
+  <view class="alert gap" wx:if="{{error}}">{{error}}</view>
+  <button wx:if="{{canRetry && !busy}}" class="primary gap" hover-class="btn-hover" bindtap="retry">重新识别这张截图</button>
+  <button wx:if="{{cloud && engine === 'local' && !busy && (canRetry || rows.length || canUndo)}}"
+    class="ghost gap-sm" bindtap="switchToCloud">识别不准？换精准模式再试</button>
+  <button wx:if="{{engine === 'cloud' && localSupported && canRetry && !busy && !rows.length && !canUndo}}"
+    class="ghost gap-sm" bindtap="chooseLocal">换种方式再试</button>
+  <view wx:if="{{busy}}" class="board">
+    <view class="row">
+      <text class="headline">{{stage}}</text>
+      <text class="hint" wx:if="{{elapsed}}">{{elapsed}} 秒</text>
+    </view>
+    <view class="hint gap-sm">保留完整文字气泡即可，只有一侧也可以识别。</view>
+    <button class="ghost gap" bindtap="stop">取消识别</button>
+  </view>
+  <block wx:elif="{{rows.length}}">
+    <view class="mage-bubble">
+      <image src="/assets/mage.jpg" mode="aspectFill" class="avatar-sm"/>
+      <view class="bubble-body warm">
+        {{reply ? '只带入对方的话。已预选你最后一次发言后的回复，请核对。' : '点文字可修改，点「我」或「对方」可换发言人。识别多了就点「删除」。'}}
+      </view>
+    </view>
+    <view class="row tools">
+      <view class="hint">共 {{rows.length}} 条<text wx:if="{{unknown}}" class="uncertain"> · {{unknown}} 条待标记，默认跳过</text></view>
+      <text class="link" bindtap="previewImage">查看原图</text>
+    </view>
+    <view wx:for="{{rows}}" wx:key="id" class="message {{item.role}} {{item.selected ? 'included' : ''}}">
+      <view class="row controls">
+        <view class="row-start">
+          <button class="chip mini {{item.role === 'peer' ? 'active' : ''}}" data-id="{{item.id}}" data-role="peer" bindtap="setRole">对方</button>
+          <button class="chip mini {{item.role === 'me' ? 'active' : ''}}" data-id="{{item.id}}" data-role="me" bindtap="setRole">我</button>
+          <text wx:if="{{!item.role}}" class="uncertain">谁说的？</text>
+        </view>
+        <view class="row-start message-actions">
+          <button class="include {{item.selected ? 'yes' : ''}}" bindtap="toggle" data-id="{{item.id}}">{{item.selected ? '✓ 带入' : '跳过'}}</button>
+          <button class="remove-row" bindtap="removeRow" data-id="{{item.id}}" aria-label="删除第{{index + 1}}条">删除</button>
+        </view>
+      </view>
+      <textarea class="message-text" auto-height="{{true}}" maxlength="-1" value="{{item.text}}"
+        data-id="{{item.id}}" bindinput="edit" cursor-spacing="150" placeholder="填入消息内容"/>
+    </view>
+    <view class="review-actions">
+      <view wx:if="{{canUndo}}" class="undo-bar row">
+        <text>已删除 1 条</text>
+        <button class="undo-remove" bindtap="undoRemove">撤销删除</button>
+      </view>
+      <view class="row">
+        <text class="link-muted" bindtap="choose">重新选图</text>
+        <text class="hint {{size > remaining ? 'uncertain' : ''}}">已选 {{selected}} 条 · {{size}} / {{remaining}} 字</text>
+      </view>
+      <view class="uncertain gap-xs" wx:if="{{size > remaining}}">超出 {{size - remaining}} 字，请精简或跳过部分消息</view>
+      <button class="primary gap-sm" hover-class="btn-hover" bindtap="confirm" disabled="{{!size || size > remaining}}">
+        {{reply ? '确认带入对方回复' : '确认带入对话'}}
+      </button>
+    </view>
+  </block>
+  <view wx:elif="{{canUndo}}" class="board">
+    <view class="headline">已删除全部识别结果</view>
+    <view class="hint gap-sm">原图和输入框里的内容都已保留。</view>
+    <button class="primary gap" bindtap="undoRemove">撤销上次删除</button>
+    <button class="ghost gap" bindtap="choose">重新选图</button>
+    <button class="ghost gap" bindtap="back">返回输入框</button>
+  </view>
+  <view wx:elif="{{supported && (error || canRetry)}}" class="pair">
+    <button class="secondary" bindtap="back">返回输入框</button>
+    <button class="secondary last" bindtap="choose">重新选图</button>
+  </view>
+  <view wx:elif="{{!supported || pickerClosed}}" class="board">
+    <view class="headline">{{supported ? '选一张微信单聊截图' : '也可以直接粘贴聊天文字'}}</view>
+    <view class="sub gap-sm">{{supported ? '可以只截一条消息。请保留完整聊天气泡，先遮住姓名、电话等隐私信息。' : '在微信里长按聊天消息复制，返回输入框点「粘贴」。原来的内容会保留。'}}</view>
+    <button wx:if="{{supported}}" class="primary gap" hover-class="btn-hover" bindtap="choose">从相册选择截图</button>
+    <button class="{{supported ? 'ghost' : 'primary'}} gap" hover-class="btn-hover" bindtap="back">返回输入框</button>
+  </view>
+</view>
+
+<page-container show="{{!restoringSheet && !!confirmMode}}" position="bottom" round="{{true}}"
+  close-on-slide-down="{{false}}" bind:clickoverlay="hideConfirm" bind:beforeleave="beforeSheetLeave" bind:afterleave="restoreOpenSheet">
+  <view class="sheet-base">
+    <view class="sheet-handle"></view>
+    <view class="row">
+      <text class="section-title">重新识别这张截图？</text>
+      <button class="sheet-cancel" bindtap="hideConfirm" disabled="{{busy}}">取消</button>
+    </view>
+    <view class="sheet-tip gap-sm">重新识别后会替换当前核对内容，包括你手动改过的文字。</view>
+    <view class="pair">
+      <button class="secondary" bindtap="hideConfirm" disabled="{{busy}}">保留当前内容</button>
+      <button class="primary" hover-class="btn-hover" bindtap="confirmReplace" disabled="{{busy}}">重新识别</button>
+    </view>
+  </view>
+</page-container>

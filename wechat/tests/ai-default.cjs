@@ -246,6 +246,13 @@ async function test() {
   assert.equal(gated.status,'draft')
   assert.equal(gated.evidence[0].status,'待确认')
   assert.equal(gated.advice,undefined)
+  assert.equal(gated.evidence[0].question,'周几必须交？')
+  const countBeforeConfirm = prompts.length
+  const invalid = await invoke({action:'compose',aiConsent:true,id:gated._id,version:gated.version,form:{
+    title:'改期', goal:'守住原排期', materials:[], evidence:[{...gated.evidence[0], status:'已确认'}]
+  }})
+  assert.equal(invalid.ok,false)
+  assert.equal(prompts.length,countBeforeConfirm)
   fault = 'hints'
   const confirmed = await invoke({ action:'compose',aiConsent:true,id:gated._id,version:gated.version, form:{
     title:'改期', goal:'守住原排期', materials:[], evidence:[{status:'已确认',text:'周五'}]
@@ -269,7 +276,7 @@ async function test() {
   assert.equal((await readBook()).version,0)
   user = 'alice'
   const fields = { title:'对齐排期', goal:'不把日期说死', evidence:[{text:'原定日期',status:'待确认'}],
-    materials:['会议纪要'],notes:'核对后回复' }
+    materials:['会议纪要'], speakers:['主要是我'], scene:'被催进度', notes:'核对后回复' }
   const call = (action,version,form,aiConsent=true) => invoke({action,version,form,id:draft._id,aiConsent})
   const before = prompts.length
   assert.equal((await call('compose',1,fields)).ok,false)
@@ -278,6 +285,8 @@ async function test() {
   assert.equal(prompts.length,before)
   const composed = (await call('compose',1,fields)).item
   assert.equal(prompts.at(-1).materials[0],'会议纪要')
+  assert.deepEqual(prompts.at(-1).speakers,['主要是我'])
+  assert.equal(prompts.at(-1).scene,'被催进度')
   assert.equal(prompts.at(-1).evidence[0].status,'已确认')
   assert.equal(prompts.at(-1).notes,'核对后回复')
   const asked = (await call('ask',2,{question:'该问什么？',speech:'刚改过的那句'})).item

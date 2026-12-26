@@ -42,7 +42,7 @@ Page({
     if (!data) return notify('请先写好回复')
     wx.setClipboardData({ data, success: () => notify('已复制这句'), fail: () => notify('复制失败，请长按文字') })
   },
-  use() { rescue({ goal: this.data.play.options[this.data.pick].goal }) },
+  use() { rescue({ scene: this.data.play.label, goal: this.data.play.options[this.data.pick].goal }) },
   makeCard() {
     const { play, speech } = this.data
     const fields = require('../../lib/sanitize').sanitize({ input: play.quote, advice: { judge: play.judge, caution: play.step } }, speech)

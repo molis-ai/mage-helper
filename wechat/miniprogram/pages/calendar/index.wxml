@@ -29,28 +29,38 @@
       <button class="primary sm" bindtap="edit" disabled="{{busy || loading}}">＋ 日程</button>
     </view>
     <view wx:if="{{error}}" class="alert gap" bindtap="refresh">{{error}} · 刷新</view>
+    <view class="tabs gap">
+      <view wx:for="{{ranges}}" wx:key="*this" data-days="{{item}}" bindtap="setRange" class="tab {{!upcoming && range === item ? 'selected' : ''}}">{{item === 1 ? '日' : item === 7 ? '一周' : '两周'}}</view>
+      <view bindtap="toggle" class="tab {{upcoming ? 'selected' : ''}}">近期</view>
+    </view>
     <view wx:if="{{!upcoming}}" class="card">
       <view class="row">
-        <button class="chip" bindtap="select" data-offset="-1">‹ 上月</button>
+        <button class="chip" bindtap="select" data-offset="-1">‹ {{range === 1 ? '上月' : '上一段'}}</button>
         <text class="link" bindtap="select">今天</text>
-        <button class="chip" bindtap="select" data-offset="1">下月 ›</button>
+        <button class="chip" bindtap="select" data-offset="1">{{range === 1 ? '下月' : '下一段'}} ›</button>
       </view>
-      <view class="month">
+      <view class="month" wx:if="{{range === 1}}">
         <text wx:for="{{week}}" wx:key="*this" class="hint">{{item}}</text>
         <view wx:for="{{grid}}" wx:key="date" data-date="{{item.date}}" bindtap="select" class="day {{item.other ? 'other' : ''}} {{item.today ? 'current' : ''}} {{date === item.date ? 'picked' : ''}}">
           {{item.n}}<view wx:if="{{item.marked}}" class="dot"></view>
         </view>
       </view>
+      <view class="month" wx:else>
+        <view wx:for="{{days}}" wx:key="date" data-date="{{item.date}}" bindtap="select">
+          <view class="hint">{{item.label}}</view><view class="day {{item.date === date ? 'picked' : ''}}">{{item.n}}<view wx:if="{{item.marked}}" class="dot"></view></view>
+        </view>
+      </view>
     </view>
     <view class="row section-head">
-      <text class="section-title">{{upcoming ? '按时间排列' : date}}</text>
-      <text class="link" bindtap="toggle">{{upcoming ? '回到月历' : '全部近期日程 ›'}}</text>
+      <text class="section-title">{{upcoming ? '按时间排列' : period}}</text>
+      <text class="hint">{{events.length}} 项安排</text>
     </view>
     <view wx:if="{{!events.length && !loading && !error}}" class="empty-box">
       <view class="empty-title">还没有安排</view>
       <view class="empty-sub">记下会议，就能带上议题找马哥做准备。</view>
     </view>
     <view wx:for="{{events}}" wx:key="id" class="board">
+      <view wx:if="{{item.id === focus}}" class="sticker">当前日程</view>
       <view class="row"><text class="sub">{{item.when}}</text><text class="link" bindtap="edit" data-id="{{item.id}}">编辑</text></view>
       <view class="headline gap-sm">{{item.name}}</view>
       <view wx:if="{{item.location}}" class="sub gap-xs">{{item.location}}</view>

@@ -249,6 +249,8 @@ async function main() {
   assert.equal(profile.data.related[0].title, draft.title)
   profile.editRelation(event({}))
   field(profile, 'relation.note', '每周同步')
+  await profile.onShow()
+  assert.equal(profile.data.relation.note, '每周同步')
   await profile.saveRelation()
   assert.equal(profile.data.edges[0].target, '小明')
   await assert.rejects(
@@ -354,9 +356,270 @@ async function main() {
   assert.equal(old.turns[0].reply, '对方回复')
   assert.equal(old.item.sent, '改过的回复')
   assert.equal(storage.get('threads.v1')[0], thread)
+  await secondPass()
   app.globalData.mode = 'cloud'
   assert.throws(importLegacy)
   console.log('PASS: legacy waiting conversation, deduplication, invalid rows and no cross-mode import')
+}
+async function secondPass() {
+  storage.clear()
+  app.caseList = null
+  const desk = page('desk')
+  desk.onLoad()
+  await desk.onShow()
+  field(desk, 'chat', '下班之前能给版本吗？明天要做汇报。')
+  desk.speaker(event({ value: '主要是对方' }))
+  desk.pickScene(event({}, 2))
+  desk.pickGoal(event({ value: '先满足眼下需要' }))
+  desk.onHide()
+  const today = page('today')
+  today.onLoad()
+  await today.onShow()
+  today.field(event({}, '临时的另一件事'))
+  today.startCase()
+  modal.success({ confirm: false })
+  assert.equal(today.data.text, '临时的另一件事')
+  assert(!app.rescueSeed)
+  const saved = page('desk')
+  saved.onLoad()
+  await saved.onShow()
+  assert.equal(saved.data.manual, '被催进度')
+  assert.equal(saved.data.input, '')
+  assert.equal(saved.data.goal, '先满足眼下需要')
+  assert.equal(saved.data.speaker, '主要是对方')
+  await saved.saveDraft()
+  const id = nav.url.split('=')[1]
+  const detail = page('detail')
+  detail.onLoad({ id })
+  const draft = detail.data.item
+  assert.equal(draft.title, '下班之前能给版本吗')
+  assert.equal(draft.scene, '被催进度')
+  assert.deepEqual(draft.materials, ['下班之前能给版本吗？明天要做汇报。'])
+  assert.deepEqual(draft.speakers, ['主要是对方'])
+  for (const speakers of [[], ['无效']]) {
+    await assert.rejects(
+      request({ action: 'notes', id, version: draft.version, form: { materials: ['临时'], speakers } })
+    )
+  }
+  detail.align()
+  const channel = new EventEmitter()
+  channel.on('saved', nav.events.saved)
+  const align = page('align', channel)
+  align.onLoad({ id })
+  nav.success({ eventChannel: channel })
+  align.scene(event({}, 0))
+  assert.equal(align.data.goal, '')
+  align.select(event({ key: 'goal', value: '守住原排期' }))
+  field(align, 'material', '原定交付优先')
+  align.addMaterial()
+  align.source(event({ index: 1 }, 1))
+  align.remove(event({ key: 'materials', index: 0 }))
+  field(align, 'person', '叶组长')
+  align.updateEvidence([{ key: 1, text: '交付时间？', question: '交付时间？', status: '待确认' }])
+  align.resolve(event({ index: 0 }))
+  assert.equal(align.data.pending, 1)
+  field(align, 'evidence[0].text', '可能周五')
+  align.resolve(event({ index: 0, unsure: 'yes' }))
+  await align.save(event({ action: 'compose' }))
+  assert.equal(detail.data.item.scene, '临时加活')
+  assert.deepEqual(detail.data.item.materials, ['原定交付优先'])
+  assert.deepEqual(detail.data.item.speakers, ['主要是我'])
+  assert.equal(detail.data.item.evidence[0].text, '可能周五')
+  assert.equal(detail.data.item.facts, '')
+  field(detail, 'question', '怎样问不尴尬？')
+  field(detail, 'speech', '先看看原来的安排')
+  await detail.run('edit')
+  assert.equal(detail.data.question, '怎样问不尴尬？')
+  await detail.run('sent')
+  await today.onShow()
+  const text = '好，先按原定时间来。'
+  today.field(event({}, text))
+  today.onHide()
+  const back = page('today')
+  back.onLoad()
+  await back.onShow()
+  assert.equal(back.data.text, text)
+  assert.equal(back.data.waitTitles.length, 1)
+  const receive = async () => {
+    back.reply(event({}, 0))
+    const channel = new EventEmitter()
+    const view = page('detail', channel)
+    view.onLoad({ id })
+    nav.success({ eventChannel: channel })
+    await tick()
+    assert.equal(view.data.reply, text)
+    return view
+  }
+  const left = await receive()
+  left.onUnload()
+  await back.onShow()
+  assert.equal(back.data.text, text)
+  const active = await receive()
+  await active.run('reply')
+  await back.onShow()
+  assert.equal(back.data.text, '')
+  assert.equal(active.data.turns.length, 1)
+  field(active, 'outcome', '保住原交期')
+  field(active, 'counterpart', '同意分两次交付')
+  await active.run('close')
+  await active.run('reopen')
+  assert.equal(active.data.item.reviews[0].counterpart, '同意分两次交付')
+  console.log(
+    'PASS: chat-only draft and scene correction, role edits, partial answers, today cancel, single reply and review'
+  )
+
+  for (const type of ['people', 'projects']) {
+    const row = type === 'people' ? { name: '叶组长', notes: '上次记录' } : { name: '新品路演', risks: '预算未定' }
+    const ref = 'test_' + type
+    await changeBook(await getBook(), { type, op: 'save', id: ref, values: row })
+    const profile = page('library')
+    profile.onLoad({ id: ref, type })
+    await profile.onShow()
+    await profile.linkCase(event({}, 0))
+    assert.equal(profile.data.related[0]._id, id)
+    await profile.unlinkCase(event({ case: id }))
+    assert.equal(profile.data.related.length, 0)
+    assert.equal((await request({ action: 'read', id })).item.status, 'active')
+    const fromCase = page('library')
+    fromCase.onLoad({ caseId: id, type })
+    await fromCase.onShow()
+    const enrich = event({ enrich: ref })
+    await fromCase.edit(enrich)
+    const key = type === 'people' ? 'notes' : 'decisions'
+    const proposed = fromCase.data.values[key]
+    assert.match(proposed, /保住原交期/)
+    if (type === 'people') {
+      assert.match(proposed, /上次记录/)
+      assert.match(proposed, /同意分两次交付/)
+    }
+    await fromCase.cancel()
+    assert.equal((await getBook())[type][0][key], row[key] || '')
+    await fromCase.edit(enrich)
+    await fromCase.save()
+    assert.deepEqual((await getBook())[type][0].caseIds, [id])
+    await fromCase.edit(enrich)
+    assert.equal(fromCase.data.values[key], proposed)
+  }
+  const dates = [
+    ['before', '2028-02-28', '23:00', '2028-02-29', '00:00'],
+    ['across', '2028-02-28', '23:00', '2028-02-29', '01:30'],
+    ['allday', '2028-02-29', '00:00', '2028-03-01', '00:00'],
+    ['target', '2028-02-29', '14:00', '2028-02-29', '15:30'],
+    ['second', '2028-03-07', '10:00', '2028-03-07', '11:00']
+  ]
+  for (const [name, d, s, e, f] of dates) {
+    await changeBook(await getBook(), {
+      type: 'events',
+      id: name,
+      op: 'save',
+      values: { name, start: stamp(d, s), end: stamp(e, f), allDay: name === 'allday' }
+    })
+  }
+  const cal = page('calendar')
+  cal.onLoad({ date: '2028-02-29', event: 'target' })
+  await cal.onShow()
+  const names = () => cal.data.events.map((e) => e.name)
+  assert.deepEqual(names(), ['target', 'across', 'allday'])
+  cal.setRange(event({ days: 7 }))
+  assert.deepEqual(names(), ['across', 'allday', 'target'])
+  cal.select(event({ offset: 1 }))
+  assert.deepEqual(names(), ['second'])
+  cal.select(event({ offset: -1 }))
+  cal.setRange(event({ days: 14 }))
+  assert.deepEqual(names(), ['across', 'allday', 'target', 'second'])
+  cal.select(event({ date: '2028-02-29' }))
+  cal.edit(event({ id: 'allday' }))
+  field(cal, 'allDay', false)
+  assert.equal(cal.data.form.endTime, '10:30')
+  await cal.cancel()
+  cal.remove(event({ id: 'target' }))
+  modal.success({ confirm: true })
+  await tick()
+  assert.deepEqual(names(), ['across', 'allday'])
+  console.log(
+    'PASS: reverse linking, review suggestions and cancel, overnight, leap day, week boundaries, calendar focus and deletion'
+  )
+
+  const settingsEnv = require('../miniprogram/env')
+  const original = settingsEnv.env
+  settingsEnv.env = 'offline-test'
+  const settings = page('settings')
+  settingsEnv.env = original
+  settings.onShow()
+  const files = new Map()
+  wx.env = { USER_DATA_PATH: '/mock' }
+  wx.getFileSystemManager = () => ({
+    writeFileSync: (f, d) => files.set(f, d),
+    unlinkSync: (f) => files.delete(f)
+  })
+  let exported
+  wx.shareFileMessage = (o) => {
+    exported = JSON.parse(files.get(o.filePath))
+    o.fail({ errMsg: 'cancel' })
+  }
+  settings.exportData()
+  await modal.success({ confirm: false })
+  assert.equal(exported, undefined)
+  settings.exportData()
+  await modal.success({ confirm: true })
+  assert.equal(exported.items[0].item._id, id)
+  assert.equal(files.size, 0)
+  assert(!settings.data.busy)
+  settings.switchMode()
+  modal.success({ confirm: false })
+  assert.equal(app.globalData.mode, 'local')
+  wx.reLaunch = (o) => o.fail()
+  settings.switchMode()
+  modal.success({ confirm: true })
+  assert.equal(app.globalData.mode, 'local')
+  assert.equal(storage.get('mage.local-only'), true)
+  const local = structuredClone(storage.get(caseKey))
+  wx.reLaunch = (o) => {
+    nav = o
+  }
+  settings.switchMode()
+  modal.success({ confirm: true })
+  assert.equal(app.globalData.mode, 'cloud')
+  assert.equal(nav.url, '/pages/desk/index')
+  const cloud = page('settings')
+  cloud.onShow()
+  assert.equal(cloud.data.cloud, true)
+  require('../miniprogram/lib/drafts').stash('today', { text: '云端输入' })
+  cloud.switchMode()
+  modal.success({ confirm: true })
+  assert.equal(app.globalData.mode, 'local')
+  assert.deepEqual(storage.get(caseKey), local)
+  assert(!require('../miniprogram/lib/drafts').recall('today'))
+  console.log('PASS: private export cancellation and cleanup, storage mode rollback and cross-mode isolation')
+
+  await active.run('sent')
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  for (let i = 0; i < 51; i++) await request({ action: 'capture', form: { input: '第' + i + '条补充说明' } })
+  const things = page('things')
+  await things.onShow()
+  assert.equal(things.data.items.length, 50)
+  await things.select(event({ index: 3 }))
+  assert.deepEqual(
+    things.data.items.map((r) => r._id),
+    [id]
+  )
+  const search = page('things')
+  await search.onShow()
+  assert.equal(search.data.more, true)
+  await search.filteredList({ term: '叶组长' })
+  assert.deepEqual(
+    search.data.items.map((r) => r._id),
+    [id]
+  )
+  const race = page('things')
+  const opening = race.onShow()
+  await race.select(event({ index: 3 }))
+  await opening
+  assert.deepEqual(
+    race.data.items.map((r) => r._id),
+    [id]
+  )
+  console.log('PASS: waiting filter and search find records beyond the first 50, including selection during load')
 }
 main().catch((error) => {
   console.error(error)

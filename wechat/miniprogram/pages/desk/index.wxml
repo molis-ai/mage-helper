@@ -13,7 +13,7 @@
     <text class="link" bindtap="retry">重试连接</text>
   </view>
 
-  <navigator wx:if="{{!hasInput && recent.length}}" class="resume" url="/pages/detail/index?id={{recent[0]._id}}">
+  <navigator wx:if="{{!hasInput && !chat && recent.length}}" class="resume" url="/pages/detail/index?id={{recent[0]._id}}">
     <view class="grow">
       <view class="hint">{{recent[0].status === 'waiting' ? '对方回了吗？' : recent[0].status === 'draft' ? '继续核对' : '接着改上次的回复'}}</view>
       <view class="headline ellipsis">{{recent[0].title}}</view>
@@ -41,7 +41,7 @@
     <view class="row">
       <button class="ctx-toggle" bindtap="toggleContext" hover-class="btn-hover">
         <text wx:if="{{contextOpen}}">− 收起背景</text>
-        <text wx:else>＋ 补充背景{{person || project ? '（已填）' : '（选填）'}}</text>
+        <text wx:else>＋ 补充背景{{chat || person || project ? '（已填）' : '（选填）'}}</text>
       </button>
       <view class="row-start">
         <text wx:if="{{hasInput && !busy}}" class="clear-btn" bindtap="clearInput">清空</text>
@@ -50,9 +50,17 @@
     </view>
 
     <view wx:if="{{contextOpen}}">
-      <view class="slot">
-        <view class="grow hint">聊天记录 · TXT 或 JSON，支持飞书、Slack、Telegram 文字</view>
-        <button class="chip" bindtap="file" disabled="{{busy}}">从微信选文件</button>
+      <view class="row gap-sm">
+        <text class="headline">补充聊天</text>
+        <view class="row-start import-tools">
+          <button class="chip" bindtap="scanChat" disabled="{{busy}}">导入截图</button>
+          <button class="chip" bindtap="file" disabled="{{busy}}">选文件</button>
+        </view>
+      </view>
+      <textarea class="field short gap-sm" value="{{chat}}" maxlength="1500" data-key="chat" bindinput="field" placeholder="聊天记录和自己的描述分开写，可只贴聊天" disabled="{{busy}}"/>
+      <view class="hint gap-xs" wx:if="{{!chat}}">可选 TXT 或 JSON，支持飞书、Slack 和 Telegram 文字。</view>
+      <view class="chip-row" wx:else>
+        <button wx:for="{{speakers}}" wx:key="*this" class="chip {{speaker === item ? 'active' : ''}}" data-value="{{item}}" bindtap="speaker" disabled="{{busy}}">{{item}}</button>
       </view>
       <view class="ctx-box">
         <text class="ctx-badge">沟通对象</text>
@@ -83,7 +91,7 @@
     <view class="row goal-heading">
       <view class="row-start">
         <text class="headline">你想争取什么？</text>
-        <text wx:if="{{scene}}" class="sticker">{{scene}}</text>
+        <picker range="{{choices}}" bindchange="pickScene" disabled="{{busy}}"><text class="{{scene ? 'sticker' : 'link-muted'}}">{{scene || '选场景'}} ▾</text></picker>
       </view>
       <text wx:if="{{goalLen}}" class="hint">{{goalLen}} / 300</text>
     </view>
@@ -118,10 +126,10 @@
       disabled="{{busy}}"
     >{{busy ? '马哥正在拆局…' : '帮我想一句'}}</button>
     <view wx:if="{{mode === 'cloud'}}" class="hint gap-xs">云端保存事情，向模型发送内容仅用于生成建议，包含你的偏好。请先隐去敏感信息。</view>
-    <view wx:if="{{hasInput}}" class="quiet-action" bindtap="saveDraft">先记下来，稍后核对事实 ›</view>
+    <view wx:if="{{hasInput || chat}}" class="quiet-action" bindtap="saveDraft">先记下来，稍后核对事实 ›</view>
   </view>
 
-  <block wx:if="{{!hasInput}}">
+  <block wx:if="{{!hasInput && !chat}}">
     <view class="row section-head">
       <text class="section-title">先抄个例句</text>
       <text class="hint">不建档 · 每种两句</text>
@@ -133,11 +141,11 @@
     </view>
   </block>
 
-  <view class="row section-head" wx:if="{{recent.length && (hasInput || recent.length > 1)}}">
+  <view class="row section-head" wx:if="{{recent.length && (hasInput || chat || recent.length > 1)}}">
     <text class="section-title">待跟进的事</text>
     <navigator open-type="switchTab" url="/pages/things/index" class="link">全部事情 ›</navigator>
   </view>
-  <block wx:if="{{!hasInput}}">
+  <block wx:if="{{!hasInput && !chat}}">
     <block wx:for="{{recent}}" wx:key="_id">
     <navigator wx:if="{{index > 0}}" class="slot" url="/pages/detail/index?id={{item._id}}">
       <text class="tag {{item.status}}">{{item.label}}</text>

@@ -22,18 +22,18 @@ function discard(id) {
     try { wx.removeStorageSync(key(id)) } catch (_) { /* 详情按版本校验 */ }
   }
 }
-function rescue(seed) {
+function rescue(seed, success) {
   const app = getApp()
   const go = () => {
     app.rescueSeed = seed
-    wx.switchTab({ url: '/pages/desk/index', fail() {
+    wx.switchTab({ url: '/pages/desk/index', success, fail() {
       if (app.rescueSeed === seed) app.rescueSeed = null
       wx.showToast({ title: '没能打开救个急', icon: 'none' })
     } })
   }
   const saved = recall('desk')
-  if (saved && (seed.eventId || ['input','goal','person','project'].some(k => seed[k] && saved[k] && saved[k] !== seed[k]))) {
-    return wx.showModal({ title: '救个急里还有草稿', content: seed.eventId ? '开始会前准备将替换当前草稿，包括人物和项目。' : '要用这次的内容替换相应的字段吗？', confirmText: '替换', success: r => { if (r.confirm) go() } })
+  if (saved && (seed.eventId || seed.replace || ['input','goal','person','project'].some(k => seed[k] && saved[k] && saved[k] !== seed[k]))) {
+    return wx.showModal({ title: '救个急里还有草稿', content: seed.replace ? '将用这条新消息替换首页草稿，包括材料和已选目标。' : seed.eventId ? '开始会前准备将替换当前草稿，包括人物和项目。' : '要用这次的内容替换相应的字段吗？', confirmText: '替换', success: r => { if (r.confirm) go() } })
   }
   go()
 }

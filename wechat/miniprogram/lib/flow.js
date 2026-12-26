@@ -1,5 +1,5 @@
 // 客户端本机演示与云函数复用同一份状态规则。
-const { sceneAdvice, restyle } = require('./engine')
+const { sceneAdvice, restyle, plays } = require('./engine')
 const labels = { draft: '待确认', active: '待行动', waiting: '等回复', closed: '已结案' }
 
 function required(value, limit, label) {
@@ -8,12 +8,30 @@ function required(value, limit, label) {
   return clean
 }
 
+const speakers = ['双方对话', '主要是我', '主要是对方']
+function sceneName(value) {
+  if (!value) return ''
+  if (!plays.some(play => play.label === value)) throw Error(invalid)
+  return value
+}
+// 旧记录的材料仍按字符串数组读取。归属与原文一起校验、一起增删。
+function sources(form) {
+  const materials = list(form.materials, 10, raw => required(raw, 1500, '事情描述'))
+  const roles = form.speakers == null ? materials.map(() => speakers[0]) : form.speakers
+  if (!Array.isArray(roles) || roles.length !== materials.length || roles.some(r => !speakers.includes(r))) throw Error(invalid)
+  return { materials, speakers: roles.slice() }
+}
+
 function draft(form) {
   const input = required(form.input, 1500, '事情描述')
+  const context = form.materials ? sources(form) : {}
+  const caption = form.chatOnly === true && context.materials && context.materials[0] || input
   return {
     ...(typeof form.eventId === 'string' && /^[a-z0-9_-]{1,64}$/i.test(form.eventId) ? { eventId: form.eventId } : {}),
     ...(form.draftGoal ? { goal: required(form.draftGoal, 300, '目标') } : {}),
-    input, title: Array.from(input.split(/[。！？\n]/)[0] || input).slice(0, 28).join(''),
+    ...(form.scene ? { scene: sceneName(form.scene) } : {}),
+    ...context,
+    input, title: Array.from(caption.split(/[。！？\n]/)[0] || caption).slice(0, 28).join(''),
     person: (form.person || '').trim().slice(0, 40),
     project: (form.project || '').trim().slice(0, 60),
     idea: (form.idea || '').trim().slice(0, 40),
@@ -92,15 +110,12 @@ function alignment(form) {
   const evidence = list(form.evidence, 15, fact => {
     const value = text(fact && fact.text, 500)
     if (!value || !['已确认', '推测', '待确认'].includes(fact.status)) throw Error(invalid)
-    return { status: fact.status, text: value }
-  })
-  const materials = list(form.materials, 10, raw => {
-    const value = text(raw, 1500)
-    if (!value) throw Error(invalid)
-    return value
+    const question = text(fact.question, 500)
+    if (question && fact.status === '已确认' && value === question) throw Error('先回答问题，再标为已确认')
+    return { status: fact.status, text: value, ...(question ? { question } : {}) }
   })
   return {
-    title, evidence, materials, goal: text(form.goal, 300), notes: text(form.notes, 1000),
+    title, evidence, ...sources(form), scene: sceneName(form.scene), goal: text(form.goal, 300), notes: text(form.notes, 1000),
     person: text(form.person, 40), project: text(form.project, 60), idea: text(form.idea, 40),
     facts: evidence.filter(f => f.status === '已确认').map(f => f.text).join('\n'),
     unknown: evidence.filter(f => f.status === '待确认').map(f => f.text).join('\n')
@@ -136,7 +151,7 @@ function change(item, action, form = {}, useTemplate = true) {
     if (useTemplate && action === 'compose') replaceAdvice(result, plan(result, ''))
   } else if (action === 'notes') {
     result.notes = text(form.notes, 1000)
-    if (form.materials) result.materials = list(form.materials, 10, raw => required(raw, 1500, '事情描述'))
+    if (form.materials) Object.assign(result, sources(form))
   } else if (item.status === 'draft' && action === 'confirm' && !item.evidence) {
     result.facts = required(form.facts, 1000, '已确认事实')
     result.goal = required(form.goal, 300, '目标')
@@ -190,6 +205,9 @@ function change(item, action, form = {}, useTemplate = true) {
     result.closedFrom = item.status
     result.status = 'closed'
   } else if (item.status === 'closed' && action === 'reopen') {
+    if (item.outcome) {
+      result.reviews = [{ outcome: item.outcome, ...(item.review || {}), at: item.updated }, ...(item.reviews || [])].slice(0, 12)
+    }
     result.status = item.closedFrom || 'active'
     result.closedFrom = ''
     result.outcome = ''
@@ -201,6 +219,6 @@ function change(item, action, form = {}, useTemplate = true) {
 }
 
 // 只展示约定的业务提示，旧服务和第三方异常不能把排障信息带到页面上。
-const safeCaseMessage = /^(?:资料已变化，请刷新后再操作|已记录这条关系|请检查日程起止时间|请填写名称|资料空间已满，请先整理旧记录|请先选目标并核对待确认事实|请检查填写内容或长度|这句暂无本地改写，请直接编辑|请填写事情标题|不支持此操作|状态已变化，请刷新|事项已更新，请返回列表重新打开|事项不存在|每件事最多记录 40 轮|当前状态无法重新拆局|当前暂未开通智能拆局|请先确认使用说明|版本已更新，请重新进入小程序|服务暂时不可用，请稍后再试|马哥还在处理上一条，请稍后再试|今日深度拆局次数已用完，已保留当前方案|马哥暂时没响应，已保留原方案|马哥暂时没响应，已保留你填的内容，请重试|请从当前小程序打开|服务正在准备中，请稍后再试|服务开小差了，请稍后再试|请检查(?:问题|要求|事情描述|沟通目标|已确认事实|目标|实际发送的话|对方回复|实际结果)（1–(?:300|800|1000|1200|1500)字）)$/
+const safeCaseMessage = /^(?:先回答问题，再标为已确认|资料已变化，请刷新后再操作|已记录这条关系|请检查日程起止时间|请填写名称|资料空间已满，请先整理旧记录|请先选目标并核对待确认事实|请检查填写内容或长度|这句暂无本地改写，请直接编辑|请填写事情标题|不支持此操作|状态已变化，请刷新|事项已更新，请返回列表重新打开|事项不存在|每件事最多记录 40 轮|当前状态无法重新拆局|当前暂未开通智能拆局|请先确认使用说明|版本已更新，请重新进入小程序|服务暂时不可用，请稍后再试|马哥还在处理上一条，请稍后再试|今日深度拆局次数已用完，已保留当前方案|马哥暂时没响应，已保留原方案|马哥暂时没响应，已保留你填的内容，请重试|请从当前小程序打开|服务正在准备中，请稍后再试|服务开小差了，请稍后再试|请检查(?:问题|要求|事情描述|沟通目标|已确认事实|目标|实际发送的话|对方回复|实际结果)（1–(?:300|800|1000|1200|1500)字）)$/
 
-module.exports = { safeCaseMessage, labels, ready, answer, replaceAdvice, draft, create, plan, goalOptions, change }
+module.exports = { speakers, safeCaseMessage, labels, ready, answer, replaceAdvice, draft, create, plan, goalOptions, change }

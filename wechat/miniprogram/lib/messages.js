@@ -58,6 +58,7 @@ function importFile(page, key) {
           const merged = [page.data[key], text].filter(Boolean).join('\n')
           if (merged.length > 1500) return notify('合计超过 1500 字，请分段粘贴')
           if (key === 'input') page.setInput(merged)
+          else if (key === 'chat') page.setChat(merged)
           else page.setData({ material: merged })
           notify('已带入文字，请核对后提交')
         }

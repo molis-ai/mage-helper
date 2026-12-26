@@ -29,10 +29,10 @@ async function changeBook(book, form) {
 
 const lifecycle = {
   onUnload() { this.gone = true },
-  onShow() { if (!this.data.editing && !this.data.busy) return this.refresh() },
+  onShow() { if (!this.data.editing && !this.data.relation && !this.data.busy) return this.refresh() },
   async onPullDownRefresh() {
     try {
-      if (this.data.editing) return notify('编辑中，先保存或取消')
+      if (this.data.editing || this.data.relation) return notify('编辑中，先保存或取消')
       await this.refresh(true)
     } finally { wx.stopPullDownRefresh() }
   },

@@ -23,9 +23,13 @@ function lookup(text) {
 function sceneFor(goal) {
   return plays.find(play => play.options.some(choice => choice.goal === goal))
 }
+function caseScene(item) {
+  return plays.find(p => p.label === item.scene) || sceneFor(item.goal) ||
+    lookup([item.input, ...(item.materials || [])].join('\n'))
+}
 function sceneAdvice(item, reply) {
   // 与 Mac 版一致，原文仅用于选场景，绝不把私人对话直接拼入待复制的句子。
-  const play = sceneFor(item.goal) || lookup([item.input, ...(item.materials || [])].join('\n'))
+  const play = caseScene(item)
   const source = '本地模板'
   if (reply) {
     const agreed = /^(同意|就这么定|就按这个|没问题|可以的|好的，没问题)[。！!.]*$/.test(reply.trim())
@@ -55,9 +59,9 @@ function sceneAdvice(item, reply) {
     caution: '发出前核对人名、时间和承诺。'
   }
 }
-const tones = ['短一点', '软一点', '硬一点']
+const tones = ['短一点', '软一点', '硬一点', '更口语']
 function restyle(text, tone) {
-  const bare = text.trim().replace(/^(想跟您商量一下：|需要明确一点：)/, '')
+  const bare = text.trim().replace(/^(想跟您商量一下：|需要明确一点：|跟你说下哈，)/, '')
   if (!bare || !tones.includes(tone)) return text
   if (tone === '短一点') {
     for (const play of plays) {
@@ -66,7 +70,7 @@ function restyle(text, tone) {
     }
     return text
   }
-  const next = (tone === '软一点' ? '想跟您商量一下：' : '需要明确一点：') + bare
+  const next = (tone === '软一点' ? '想跟您商量一下：' : tone === '更口语' ? '跟你说下哈，' : '需要明确一点：') + bare
   return next.length <= 1200 ? next : text
 }
-module.exports = { plays, lookup, sceneFor, sceneAdvice, restyle, tones }
+module.exports = { plays, lookup, sceneFor, caseScene, sceneAdvice, restyle, tones }

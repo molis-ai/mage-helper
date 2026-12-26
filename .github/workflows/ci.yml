@@ -24,6 +24,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: app/src-tauri -> target
+      - name: Install Linux dependencies for Tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev pkg-config
       - name: Install frontend deps
         run: npm install
       - name: Verify (cargo test + build + pure checks)
@@ -31,3 +35,21 @@ jobs:
         env:
           MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE: "1"
           MAGE_FORCE_OFFLINE: "1"
+
+  wechat:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: wechat
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install pinned cloud dependencies
+        run: |
+          for fn in mageCases mageChatOcr; do
+            (cd "cloudfunctions/$fn" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+          done
+      - name: Check client and offline cloud flows
+        run: sh tests/verify.sh

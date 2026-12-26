@@ -15,6 +15,7 @@ function importChat(page, key, limit) {
         const value = (current ? current + '\n' : '') + text
         if (value.length > limit) return notify('输入框空间不足，原文已保留')
         if (key === 'input') page.setInput(value)
+        else if (key === 'chat') page.setChat(value)
         else page.setData({ [key]: value })
       }
     },

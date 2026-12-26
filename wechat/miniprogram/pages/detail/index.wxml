@@ -119,7 +119,7 @@
             <view class="judge-box copy" wx:for="{{item.advice.branches}}" wx:key="*this">{{item}}</view>
           </block>
           <block wx:if="{{expanded === 'ask'}}">
-            <view wx:for="{{item.questions}}" wx:key="question" wx:for-item="qa" id="{{index === item.questions.length - 1 ? 'last-answer' : 'qa-' + index}}" class="gap">
+            <view wx:for="{{item.questions}}" wx:key="index" wx:for-item="qa" id="{{index === item.questions.length - 1 ? 'last-answer' : 'qa-' + index}}" class="gap">
               <text class="headline">{{qa.question}}</text>
               <view class="copy judge-box">{{qa.answer}}</view>
             </view>
@@ -182,6 +182,16 @@
         </view><text class="link">回看与补档 ›</text>
       </navigator>
     </view>
+    <view wx:if="{{item.reviews.length}}" class="card paper-warm">
+      <view class="row" bindtap="panel" data-key="reviews"><text class="headline">过往复盘 · {{item.reviews.length}}</text><text class="link">{{expanded === 'reviews' ? '收起' : '回看'}} ›</text></view>
+      <block wx:if="{{expanded === 'reviews'}}">
+        <view class="gap" wx:for="{{item.reviews}}" wx:key="at">
+          <view class="copy">{{item.outcome}}</view>
+          <view class="sub gap-xs" wx:if="{{item.used}}">用过的做法 · {{item.used}}</view>
+          <view class="sub gap-xs" wx:if="{{item.counterpart}}">对方反应 · {{item.counterpart}}</view>
+        </view>
+      </block>
+    </view>
     <!-- 跟进记录时间线 -->
     <block wx:if="{{turns.length}}">
       <view class="row section-head">
@@ -211,7 +221,7 @@
         <view class="label">原始描述<text class="link" bindtap="align">补材料和备注 ›</text></view>
         <view class="copy sub">{{item.input}}</view>
         <view class="copy gap-sm" wx:if="{{item.notes}}">我的判断 · {{item.notes}}</view>
-        <view class="sub gap-sm copy" wx:for="{{item.materials}}" wx:key="*this">材料 {{index + 1}} · {{item}}</view>
+        <view class="sub gap-sm copy" wx:for="{{item.materials}}" wx:key="*this" wx:for-item="material">{{item.speakers[index] || '材料'}} · {{material}}</view>
         <view class="gap-sm copy" wx:for="{{item.evidence}}" wx:key="text">{{item.status}} · {{item.text}}</view>
         <block wx:if="{{!item.evidence && item.facts}}">
           <view class="label">已确认事实</view>

@@ -12,7 +12,7 @@
 
 核心不是闲聊，而是处理 **「一件事」**：用户把问题和材料交给马哥 → 还原事实、关联人物与项目 → 给出行动与话术 → 根据实际结果更新全景图。
 
-当前仓库包含：产品/交互设计文档、参考材料，以及基于 **Tauri + React** 的桌面 App 骨架（`app/`）。
+当前仓库包含：产品/交互设计文档、参考材料，基于 **Tauri + React** 的桌面端（`app/`）、H5 分享页和[微信小程序](wechat/README.md)。
 
 ### 主要功能点（产品设计）
 
@@ -52,6 +52,8 @@
 - H5 分享：`share-h5/`  
 
 ### 开发与启动
+
+微信小程序请进入 `wechat/` 运行 `node setup.cjs`，再用微信开发者工具导入该目录。详见[小程序开发指南](wechat/README.md)。以下命令用于桌面端。
 
 ```bash
 cd app
@@ -99,6 +101,8 @@ open PRODUCT_DISCUSSION.md
 6. **Local-first** — calendar, keychain, multi-model streaming, privacy controls.
 
 ### Develop & run
+
+For the WeChat Mini Program, follow the [setup guide](wechat/README.md). The commands below run the desktop app.
 
 ```bash
 cd app

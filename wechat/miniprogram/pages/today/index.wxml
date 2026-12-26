@@ -27,12 +27,20 @@
         <text class="link">{{item.action}} ›</text>
       </navigator>
     </view>
+    <view class="card">
+      <view class="row"><text class="headline">有新消息要回？</text><text wx:if="{{text}}" class="link-muted" bindtap="clearText">清空</text></view>
+      <textarea class="field short gap-sm" placeholder="贴一句新消息，接着聊或另开一件事" value="{{text}}" data-key="text" maxlength="1500" bindinput="field"/>
+      <view wx:if="{{text}}" class="row gap-sm">
+        <picker wx:if="{{waitTitles.length}}" range="{{waitTitles}}" bindchange="reply"><text class="link">接到等回复的事 ▾</text></picker>
+        <button class="primary sm" bindtap="startCase">作为新事情 ›</button>
+      </view>
+    </view>
     <view class="row section-head">
       <text class="section-title">未来三小时</text>
       <navigator class="link" url="/pages/calendar/index">看日历 ›</navigator>
     </view>
     <view wx:if="{{!events.length}}" class="sub">小程序日历里暂无安排</view>
-    <navigator class="slot" wx:for="{{events}}" wx:key="id" url="/pages/calendar/index?date={{item.date}}">
+    <navigator class="slot" wx:for="{{events}}" wx:key="id" url="/pages/calendar/index?date={{item.date}}&event={{item.id}}">
       <view class="grow"><view class="hint">{{item.time}}</view><view class="headline">{{item.name}}</view></view>
       <text class="link">会前准备 ›</text>
     </navigator>
@@ -44,11 +52,13 @@
       </navigator>
     </block>
     <block wx:if="{{candidates.length}}">
-      <view class="section-title section-head">待确认人物</view>
-      <navigator class="slot" wx:for="{{candidates}}" wx:key="_id" url="/pages/library/index?caseId={{item._id}}">
-        <view class="grow"><view class="headline">{{item.person || item.personHint}}</view><view class="hint ellipsis">{{item.title}}</view></view>
+      <view class="row section-head"><text class="section-title">待核对档案 · {{candidates.length}}</text><text class="link" wx:if="{{candidates.length > 3}}" bindtap="expand">{{expanded ? '收起' : '看全部'}}</text></view>
+      <block wx:for="{{candidates}}" wx:key="id">
+      <navigator wx:if="{{expanded || index < 3}}" class="slot" url="/pages/library/index?caseId={{item.caseId}}&type={{item.type}}">
+        <view class="grow"><view class="headline">{{item.kind}} · {{item.name}}</view><view class="hint ellipsis">{{item.title}}</view></view>
         <text class="link">核对档案 ›</text>
       </navigator>
+      </block>
     </block>
     <block wx:if="{{risks.length}}">
       <view class="section-title section-head">项目提醒</view>

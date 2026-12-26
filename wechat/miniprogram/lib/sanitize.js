@@ -49,8 +49,7 @@ function sanitize(item, speech) {
 
 // 默认概括卡只使用公开情景，私人原话、手动改稿和模型复述都不参与。
 function generic(item) {
-  const { lookup, sceneFor } = require('./engine')
-  const scene = sceneFor(item.goal) || lookup(item.input || '')
+  const scene = require('./engine').caseScene(item)
   const option = scene && (scene.options.find(o => o.goal === item.goal) || scene.options[0])
   const input = scene ? scene.quote : '工作上碰到一件难回的事。'
   const advice = scene ? { judge: scene.judge, caution: scene.step }

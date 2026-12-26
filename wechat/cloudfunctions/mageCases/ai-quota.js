@@ -88,7 +88,7 @@ async function generate({ db, owner, event, item, history, existingId }, save) {
     const advice = await require('./advice').getAdvice(item, records, event.profile, event)
     if (advice.missing) {
       item.status = 'draft'
-      item.evidence = advice.missing.map(text => ({ status: '待确认', text }))
+      item.evidence = advice.missing.map(text => ({ status: '待确认', text, question: text }))
     } else if (event.action === 'ask') flow.answer(item, event.form.question.trim(), advice.answer)
     else {
       flow.replaceAdvice(item, advice)

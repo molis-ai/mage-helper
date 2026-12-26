@@ -15,7 +15,7 @@ Page({
   data: {
     type: 'people', kind: '人物', term: '', caseId: '', caseTitle: '', candidate: '', selected: null,
     items: [], fields: [], editing: false, values: {}, related: [], peers: [], edges: [], graph: false,
-    kinds, relation: null, loading: true, busy: false, error: ''
+    enrichId: '', available: [], caseChoices: [], kinds, relation: null, loading: true, busy: false, error: ''
   },
   onLoad({ type, id, caseId } = {}) {
     this.selectedId = id
@@ -55,7 +55,9 @@ Page({
       : visible.some(p => r.from === p.id || r.to === p.id)).map(r => ({ ...r, source: names.get(r.from), target: names.get(r.to) }))
     const peers = this.book.people.filter(p => !selected || p.id !== selected.id).map(p => ({ id: p.id, name: p.name }))
     const related = selected ? this.cases.filter(c => selected.caseIds.includes(c._id)) : []
+    const available = selected ? this.cases.filter(c => !selected.caseIds.includes(c._id)) : []
     this.setData({
+      available: available.map(c => c._id), caseChoices: available.map(c => c.title + ' · ' + c.label + ' · ' + c.date),
       items, selected: selected || null, related, openCount: related.filter(r => r.status !== 'closed').length,
       caseTitle: current ? current.title : '', candidate: hint && !all.some(row => row.name === hint) ? hint : '',
       edges, peers, relation: null, error: this.selectedId && !selected ? '该档案已删除' : ''
@@ -64,39 +66,58 @@ Page({
   async edit(e) {
     if (this.data.loading || this.data.busy) return
     const { type, selected, caseId } = this.data
+    const enrichId = e && e.currentTarget.dataset.enrich || ''
+    const original = selected || this.book[type].find(r => r.id === enrichId)
+    if (enrichId && !original) return
     const values = {}
-    for (const key of Object.keys(labels[type])) values[key] = selected ? selected[key] : ''
+    for (const key of Object.keys(labels[type])) values[key] = original ? original[key] : ''
     let suggestion = ''
     if (caseId && !selected) {
       const current = this.cases.find(c => c._id === caseId)
       if (!current) return
-      values.name = type === 'people' ? current.person || current.personHint || '' : current.project || current.projectHint || ''
+      if (!original) values.name = type === 'people' ? current.person || current.personHint || '' : current.project || current.projectHint || ''
       this.setData({ busy: true })
       try {
         const { item } = await request({ action: 'read', id: caseId })
         if (this.gone || this.data.type !== type) return
-        if (type === 'people') {
-          values.notes = [item.title, item.outcome, item.notes].filter(Boolean).join('\n').slice(0, 1000)
-          if (item.review) values.how = item.review.used || ''
-        } else {
-          values.goal = item.goal || ''
-          values.blockers = (item.unknown || '').slice(0, 800)
-          values.decisions = (item.outcome || '').slice(0, 800)
+        // 只补充新线索，不用本次反馈覆盖档案里已有的内容。
+        const review = item.review || (item.reviews || [])[0] || {}
+        const filled = []
+        const full = []
+        const add = (key, ...lines) => {
+          const unique = new Set(values[key].split('\n').filter(Boolean))
+          for (const line of lines.filter(Boolean)) for (const part of line.split('\n')) {
+            if (!part || unique.has(part)) continue
+            const next = [values[key], part].filter(Boolean).join('\n')
+            if (next.length > fields[type][key]) { full.push(labels[type][key]); break }
+            unique.add(part)
+            values[key] = next
+            filled.push(labels[type][key])
+          }
         }
-        suggestion = '已从这件事带入线索，改好再保存。'
+        if (type === 'people') {
+          add('notes', item.title, item.outcome || review.outcome, item.notes, review.counterpart)
+          add('how', review.used)
+        } else {
+          if (!values.goal) add('goal', item.goal)
+          add('blockers', item.unknown)
+          add('decisions', item.outcome || review.outcome)
+        }
+        suggestion = filled.length ? '已带入' + [...new Set(filled)].join('、') + '，请核对后保存。' : '没有新的可用线索，可手动补充。'
+        if (full.length) suggestion += [...new Set(full)].join('、') + '空间不足，部分线索未加入。'
       } catch (err) { return notify(err.message) }
       finally { if (!this.gone) this.setData({ busy: false }) }
     }
-    this.setData({ editing: true, error: '', values, suggestion, relation: null })
+    this.setData({ editing: true, enrichId, error: '', values, suggestion, relation: null })
     wx.pageScrollTo({ scrollTop: 0, duration: 0 })
   },
-  cancel() { this.setData({ editing: false, relation: null, error: '' }) },
+  cancel() { this.setData({ editing: false, enrichId: '', relation: null, error: '' }); return this.refresh() },
   field(e) { this.setData({ [e.currentTarget.dataset.key]: e.detail.value }) },
   save() {
     const { type, selected, values, caseId } = this.data
-    const id = selected ? selected.id : uid()
+    const id = selected ? selected.id : this.data.enrichId || uid()
     return this.commit({ type, id, op: 'save', values, ...(caseId ? { caseId } : {}) }, () => {
-      this.setData({ editing: false, term: '' })
+      this.setData({ editing: false, enrichId: '', term: '' })
       notify(caseId ? '已保存并关联' : '已保存')
     })
   },
@@ -107,6 +128,17 @@ Page({
         this.selectedId = ''
         wx.navigateBack({ fail: () => this.render() })
       }))
+  },
+  linkCase(e) {
+    const { type, selected, available } = this.data
+    const caseId = available[e.detail.value]
+    if (selected && caseId) return this.commit({ type, id: selected.id, caseId, op: 'link' }, () => notify('已关联事情'))
+  },
+  unlinkCase(e) {
+    const { type, selected } = this.data
+    const caseId = e.currentTarget.dataset.case
+    if (!selected || !selected.caseIds.includes(caseId)) return
+    return this.commit({ type, id: selected.id, caseId, op: 'unlink' }, () => notify('已解除关联，事情仍保留'))
   },
   link(e) {
     const { type, caseId } = this.data

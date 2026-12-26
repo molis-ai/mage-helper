@@ -1,6 +1,6 @@
 const { request, storageMode, present, displayDate, notify } = require('../../lib/store')
 const { goalOptions } = require('../../lib/flow')
-const { restyle, tones, sceneFor } = require('../../lib/engine')
+const { restyle, tones, caseScene } = require('../../lib/engine')
 const { recall, stash, discard } = require('../../lib/drafts')
 
 const OUTCOME_PRESETS = [
@@ -57,7 +57,8 @@ Page({
     this.localDraft = recall('case.' + id)
     const channel = this.getOpenerEventChannel && this.getOpenerEventChannel()
     if (channel && channel.on) channel.on('incoming', value => {
-      this.incoming = value
+      this.incoming = typeof value === 'string' ? value : value.text
+      this.fromToday = !!value && value.source === 'today'
       if (this.data.item) this.acceptIncoming()
     })
     const app = getApp()
@@ -89,8 +90,8 @@ Page({
     const text = this.incoming
     if (!text || !item || item.status !== 'waiting') return
     this.incoming = ''
-    const combined = reply ? reply + '\n' + text : text
-    if (combined.length > 1200) return notify('回复太长，原文留在救个急')
+    const combined = reply === text || reply.endsWith('\n' + text) ? reply : reply ? reply + '\n' + text : text
+    if (combined.length > 1200) return notify(this.fromToday ? '回复太长，原文留在今天' : '回复太长，原文留在救个急')
     this.fromDesk = text
     this.setData({ reply: combined })
   },
@@ -200,6 +201,8 @@ Page({
   applyResult(res, action = 'read') {
     this.confirmItem = null
     const row = present(res.item)
+    // 同一个问题可以在不同轮次再次追问。
+    if (row.questions) row.questions = row.questions.map((q, index) => ({ ...q, index }))
     const history = {}
     if (!res.appendTurns) history.turns = res.turns
     else if (res.turns.length) history.turns = this.data.turns.concat(res.turns)
@@ -209,7 +212,7 @@ Page({
     const restored = saved && saved.version === row.version ? saved : null
     const base = row.status === 'waiting' || (row.status === 'closed' && row.closedFrom === 'waiting') ? row.sent : (row.edited || (row.advice ? row.advice.speech : ''))
     const sameDraft = action === 'ask' || action === 'edit'
-    const scene = sceneFor(row.goal)
+    const scene = caseScene(row)
     this.setData({
       item: row,
       scene: scene ? scene.label : '',
@@ -225,6 +228,10 @@ Page({
       outcomeTag: '',
       speech: action === 'ask' ? previous.speech : base,
       reply: '', outcome: '',
+      ...(sameDraft ? {
+        instruction: previous.instruction, question: action === 'ask' ? '' : previous.question,
+        outcome: previous.outcome, counterpart: previous.counterpart, used: previous.used
+      } : {}),
       ...(restored ? {
         speech: typeof restored.speech === 'string' ? restored.speech : base,
         reply: restored.reply || '', copied: !!restored.copied, question: restored.question || '',
@@ -275,7 +282,7 @@ Page({
       })
       if (this.gone) return
       if (action === 'reply' && this.fromDesk && reply.includes(this.fromDesk)) {
-        getApp().consumedReply = this.fromDesk
+        getApp()[this.fromToday ? 'consumedToday' : 'consumedReply'] = this.fromDesk
         this.fromDesk = null
       }
       if (action !== 'read') discard('case.' + this.id)
@@ -330,7 +337,7 @@ Page({
     if (!this.gone && this.data.restoringSheet) this.setData({ restoringSheet: false })
   },
   showCard() {
-    const { item, speech } = this.data
+    const { item } = this.data
     if (!this.canOpenSheet() || item.status === 'draft') return
     this.cards = {}
     this.openSheet({ preview: require('../../lib/sanitize').generic(item) })

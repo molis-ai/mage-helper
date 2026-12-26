@@ -6,31 +6,47 @@ const { calendar, intersects, move, month, day, clock, stamp, describe } = requi
 Page({
   ...lifecycle,
   data: {
-    date: '', week: ['一','二','三','四','五','六','日'], grid: [], events: [],
+    date: '', range: 1, ranges: [1, 7, 14], focus: '', week: ['一','二','三','四','五','六','日'], grid: [], events: [],
     editing: false, form: {}, error: '', busy: false, loading: true, upcoming: false, phone: false
   },
-  onLoad({ date } = {}) {
+  onLoad({ date, event } = {}) {
     if (!date || !/^\d{4}-\d\d-\d\d$/.test(date) || day(stamp(date)) !== date || date < '1971' || date > '2099-12-31') date = day(Date.now())
-    this.setData({ date, phone: typeof wx.addPhoneCalendar === 'function' })
+    this.setData({ date, focus: /^[a-z0-9_-]{6,64}$/i.test(event || '') ? event : '', phone: typeof wx.addPhoneCalendar === 'function' })
   },
   render() {
     if (!this.book) return
-    const { date, upcoming } = this.data
-    const events = this.book.events.filter(e => upcoming ? e.end > Date.now() : intersects(e, date))
-      .sort((a,b) => a.start - b.start).map(e => {
+    const { date, upcoming, range, focus } = this.data
+    const first = stamp(date)
+    const end = stamp(move(date, range))
+    const events = this.book.events.filter(e => upcoming ? e.end > Date.now() : e.start < end && e.end > first)
+      .sort((a,b) => Number(b.id === focus) - Number(a.id === focus) || a.start - b.start).map(e => {
         const linked = this.cases.find(row => row.eventId === e.id)
         return { ...e, when: describe(e), caseId: linked ? linked._id : '' }
       })
-    this.setData({ grid: calendar(date, this.book.events), events, month: date.slice(0,7) })
+    const days = range === 1 ? [] : Array.from({ length: range }, (_, i) => {
+      const value = move(date, i)
+      return { date: value, n: +value.slice(-2), label: this.data.week[(new Date(stamp(value)).getDay() + 6) % 7],
+        marked: events.some(e => intersects(e, value)) }
+    })
+    this.setData({ days, grid: range === 1 ? calendar(date, this.book.events) : [], events, month: date.slice(0,7),
+      period: range === 1 ? date : date.slice(5) + ' 至 ' + move(date, range - 1).slice(5) })
+  },
+  setRange(e) {
+    const range = Number(e.currentTarget.dataset.days)
+    if (!this.data.ranges.includes(range)) return
+    this.setData({ range, upcoming: false, focus: '' })
+    this.render()
   },
   select(e) {
     const { date, offset } = e.currentTarget.dataset
-    const next = date || (offset ? month(this.data.date, Number(offset)) : day(Date.now()))
+    const { range } = this.data
+    const next = date || (offset ? (range === 1 ? month(this.data.date, Number(offset))
+      : move(this.data.date, Number(offset) * range)) : day(Date.now()))
     if (next < '1971' || next > '2099-12-31') return
-    this.setData({ date: next, upcoming: false })
+    this.setData({ date: next, range: date ? 1 : range, focus: '', upcoming: false })
     this.render()
   },
-  toggle() { this.setData({ upcoming: !this.data.upcoming }); this.render() },
+  toggle() { this.setData({ focus: '', upcoming: !this.data.upcoming }); this.render() },
   event(e) { return this.book.events.find(r => r.id === e.currentTarget.dataset.id) },
   edit(e) {
     if (!this.book || this.data.busy) return
@@ -48,16 +64,20 @@ Page({
     const key = e.currentTarget.dataset.key
     const value = e.detail.value
     const patch = { ['form.' + key]: value }
+    if (key === 'allDay' && !value && this.data.form.startTime === this.data.form.endTime) {
+      patch['form.startTime'] = '10:00'
+      patch['form.endTime'] = '10:30'
+    }
     if (key === 'startDate' && this.data.form.startDate === this.data.form.endDate) patch['form.endDate'] = value
     this.setData(patch)
   },
-  cancel() { this.setData({ editing: false, error: '' }) },
+  cancel() { this.setData({ editing: false, error: '' }); return this.refresh() },
   save() {
     const form = this.data.form
     const start = stamp(form.startDate, form.allDay ? '00:00' : form.startTime)
     const end = form.allDay ? stamp(move(form.endDate, 1)) : stamp(form.endDate, form.endTime)
     return this.commit({ type: 'events', id: form.id || uid(), op: 'save', values: { ...form, start, end } }, () => {
-      this.setData({ editing: false, date: form.startDate, upcoming: false })
+      this.setData({ editing: false, focus: form.id || '', date: form.startDate, upcoming: false })
       notify('已保存到小程序日历')
     })
   },

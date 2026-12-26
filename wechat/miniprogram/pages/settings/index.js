@@ -42,7 +42,7 @@ Page({
         app.globalData.mode = local ? 'local' : 'cloud'
         app.preferenceError = false
         app.caseRevision = {}
-        app.caseList = app.newCase = app.rescueSeed = app.consumedReply = null
+        app.caseList = app.newCase = app.rescueSeed = app.consumedReply = app.consumedToday = null
         app.waitingOnly = app.selectedIdea = app.openIdea = app.writing = null
         wx.reLaunch({ url: '/pages/desk/index', fail: () => {
           app.globalData.mode = old

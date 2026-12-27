@@ -12,14 +12,17 @@ function database() {
 const workspace = require('./workspace')
 const cases = 'mage_cases'
 const turns = 'mage_turns'
+const exportBatchSize = 6
+const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id)
 const conflict = '事项已更新，请返回列表重新打开'
 
 const { canUseAI, generate, createId, readDoc, writeDoc } = require('./ai-quota')
 
-async function history(owner, item) {
+async function history(owner, item, limit = 40) {
   if (!item.count) return []
-  const rows = await database().collection(turns).where({ owner, caseId: item._id })
-    .orderBy('seq', 'asc').limit(40).get()
+  let query = database().collection(turns).where({ owner, caseId: item._id }).orderBy('seq', 'asc')
+  if (item.count > limit) query = query.skip(item.count - limit)
+  const rows = await query.limit(limit).get()
   return rows.data.filter(row => row.seq <= item.count)
 }
 
@@ -45,6 +48,26 @@ async function olderCandidates(table, owner, page) {
   return pages.reduce((rows, result) => rows.concat(result.data.map(publicItem)), [])
 }
 
+// 备份按列表顺序返回。每批限制事项数和总轮次，任一记录缺失都不交付部分结果。
+async function readBatch(db, owner, ids) {
+  if (!Array.isArray(ids) || !ids.length || ids.length > exportBatchSize ||
+      !ids.every(validId) || new Set(ids).size !== ids.length) throw Error('事项不存在')
+  const found = await db.collection(cases).where({ owner, _id: db.command.in(ids) }).limit(ids.length).get()
+  const byId = new Map(found.data.map(row => [row._id, { item: publicItem(row), turns: [] }]))
+  if (byId.size !== ids.length) throw Error('事项不存在')
+  const count = found.data.reduce((sum, item) => sum + item.count, 0)
+  if (count > 40) throw Error(conflict)
+  if (count) {
+    const result = await db.collection(turns).where({ owner, caseId: db.command.in(ids) }).limit(41).get()
+    for (const row of result.data) byId.get(row.caseId).turns.push(publicItem(row))
+    for (const { item, turns } of byId.values()) {
+      turns.sort((a, b) => a.seq - b.seq)
+      if (turns.length !== item.count || turns.some((row, i) => row.seq !== i + 1)) throw Error(conflict)
+    }
+  }
+  return { records: ids.map(id => byId.get(id)) }
+}
+
 function bookRef(db, owner) {
   return db.collection('mage_workspace').doc(createId(owner, 'workspace'))
 }
@@ -58,6 +81,7 @@ async function execute(event, owner, legacyClient) {
     const name = process.env.DEEPSEEK_MODEL
     return { model: canUseAI(owner) && /^deepseek-[\w.-]{1,48}$/i.test(name) ? name : 'DeepSeek' }
   }
+  if (event.action === 'readBatch') return readBatch(database(), owner, event.ids)
   if (event.action === 'book' || event.action === 'updateBook') {
     const db = database()
     if (event.action === 'book') return { book: await ownBook(bookRef(db, owner), owner) }
@@ -84,15 +108,17 @@ async function execute(event, owner, legacyClient) {
     const { data } = await table.where({ owner }).orderBy('updated', 'desc')
       .skip(offset).limit(50).field(listFields).get()
     const items = data.map(publicItem)
+    const page = { items }
+    if (event.withSummary === true && !offset) page.exportBatchSize = exportBatchSize
     if (event.withSummary === true && !offset && items.length === 50) {
       try {
-        return { items, extra: await olderCandidates(table, owner, items) }
+        page.extra = await olderCandidates(table, owner, items)
       } catch (error) {
         // 未建组合索引的环境仍可由客户端按原路径继续翻页。
         console.warn('summary_fallback')
       }
     }
-    return { items }
+    return page
   }
   if (action === 'capture') {
     const key = createId(owner, event.requestId)
@@ -126,7 +152,7 @@ async function execute(event, owner, legacyClient) {
     if (existing) return { item: publicItem({ ...existing, _id: newId }), turns: await history(owner, { ...existing, _id: newId }) }
     return { item: publicItem({ ...record, _id: newId }), turns: [] }
   }
-  if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw new Error('事项不存在')
+  if (!validId(id)) throw new Error('事项不存在')
   const found = await table.where({ owner, _id: id }).limit(1).get()
   const current = found.data[0]
   if (!current) throw new Error('事项不存在')
@@ -155,8 +181,7 @@ async function execute(event, owner, legacyClient) {
   if (action === 'read') return { item: publicItem(current), turns: await history(owner, current) }
   if (current.version !== version) throw new Error(conflict)
   // 轮次只追加。版本和轮数都匹配时，普通状态更新无需再读、再传已有历史。
-  const incremental = event.knownTurns === current.count &&
-    ['confirm', 'sent', 'reply', 'close', 'reopen'].includes(action)
+  const incremental = Number.isSafeInteger(event.knownTurns) && event.knownTurns === current.count
   const generates = !legacyClient && ['ai', 'confirm', 'reply', 'ask', 'revise', 'compose'].includes(action)
   if (action === 'ai' && (current.status !== 'active' || !flow.ready(current))) throw new Error('当前状态无法重新拆局')
   const { result, turn } = action === 'ai'
@@ -181,7 +206,8 @@ async function execute(event, owner, legacyClient) {
       db, owner, event, item: result,
       history: async () => {
         // 增量响应只影响前端传输。模型仍需服务端历史和刚提交的新一轮。
-        const prior = incremental ? await history(owner, current) : records
+        const limit = require('./advice').contextTurns - (turn ? 1 : 0)
+        const prior = incremental ? await history(owner, current, limit) : records
         return turn ? [...prior, turn] : prior
       }
     }, save)

@@ -22,9 +22,10 @@ Page({
   onLoad({ id }) {
     this.id = id
     this.channel = this.getOpenerEventChannel()
-    this.channel.on('case', ({ item, speech }) => {
+    this.channel.on('case', ({ item, speech, knownTurns }) => {
       if (item._id !== this.id || this.gone) return
       this.version = item.version
+      this.knownTurns = knownTurns
       this.speech = speech
       this.nextId = 0
       const evidence = oldFacts(item).map(f => ({ ...f, key: ++this.nextId }))
@@ -124,7 +125,7 @@ Page({
     const form = limited ? context : { ...context, title, goal, person, project, idea, evidence, scene: this.data.manual, speech: this.speech || '' }
     this.setData({ busy: true, error: '' })
     try {
-      const result = await request({ id: this.id, version: this.version, action, form })
+      const result = await request({ id: this.id, version: this.version, action, form, knownTurns: this.knownTurns })
       if (this.gone) return
       this.channel.emit('saved', result)
       wx.navigateBack({ fail: () => wx.redirectTo({ url: '/pages/detail/index?id=' + this.id }) })

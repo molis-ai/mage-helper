@@ -12,6 +12,8 @@ App({
     }
   },
   onHide() {
+    // 单独打开人物或项目时，档案请求没有关联的事情列表。
+    this.bookRevision = {}
     this.caseList = null
     this.newCase = null
   },

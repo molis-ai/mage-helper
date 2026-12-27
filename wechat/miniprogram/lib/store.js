@@ -4,8 +4,40 @@ const unverified = '未单独核实'
 const key = 'mage.demo.cases.v2'
 const storageMode = () => getApp().globalData.mode
 
-function local({ action, form, id, version, offset = 0, withSummary }) {
-  const data = wx.getStorageSync(key) || { items: [], logs: {} }
+function readLocalData() {
+  try {
+    const data = wx.getStorageSync(key) || { items: [], logs: {} }
+    if (!Array.isArray(data.items) || !data.logs) throw Error()
+    return data
+  } catch (_) { throw Error('没能读写记录，请检查手机存储空间后重试') }
+}
+
+// 不在前台缓存原文、历史或可写的存储对象。
+function localIndex() {
+  const data = readLocalData()
+  const rows = data.items.map(({ _id, title, status, updated, person, project, goal, count, eventId, sentAt }) =>
+    ({ _id, title, status, updated, person, project, goal, count, eventId, sentAt }))
+  return { rows: rows.sort((a, b) => b.updated - a.updated), book: data.book || workspace.empty() }
+}
+
+function localPage(rows, offset, withSummary) {
+  const items = rows.slice(offset, offset + 50)
+  if (!withSummary || offset) return { items }
+  const extra = []
+  const remaining = { active: 3, draft: 3, waiting: 3 }
+  for (let i = 50; i < rows.length && extra.length < 9; i++) {
+    const row = rows[i]
+    if (remaining[row.status] > 0) {
+      extra.push(row)
+      remaining[row.status]--
+    }
+  }
+  return { items, extra }
+}
+
+function local({ action, form, id, version, knownTurns, offset = 0, withSummary }) {
+  if (action === 'list') return localPage(localIndex().rows, offset, withSummary)
+  const data = readLocalData()
   if (action === 'book') return { book: data.book || workspace.empty() }
   if (action === 'updateBook') {
     if (form.caseId && !data.items.some(r => r._id === form.caseId)) throw Error('事情不存在')
@@ -13,26 +45,7 @@ function local({ action, form, id, version, offset = 0, withSummary }) {
     wx.setStorageSync(key, data)
     return { book: data.book }
   }
-  if (action === 'list') {
-    const list = data.items.sort((a, b) => b.updated - a.updated)
-    const brief = ({ _id, title, status, updated, person, project, goal, count, eventId, sentAt }) =>
-      ({ _id, title, status, updated, person, project, goal, count, eventId, sentAt })
-    const items = list.slice(offset, offset + 50).map(brief)
-    if (withSummary && !offset) {
-      const extra = []
-      const remaining = { active: 3, draft: 3, waiting: 3 }
-      for (let i = 50; i < list.length; i++) {
-        const row = list[i]
-        if (remaining[row.status] > 0) {
-          extra.push(brief(row))
-          remaining[row.status]--
-        }
-      }
-      return { items, extra }
-    }
-    return { items }
-  }
-  let item
+  let item, appended
   if (action === 'create' || action === 'capture') {
     item = { ...create(form), _id: Date.now().toString(36) + Math.random().toString(36).slice(2) }
     data.items.push(item)
@@ -51,11 +64,14 @@ function local({ action, form, id, version, offset = 0, withSummary }) {
       return { deleted: true }
     }
     const { result, turn } = change(item, action, form)
+    if (Number.isSafeInteger(knownTurns) && knownTurns === item.count &&
+        knownTurns === data.logs[id].length) appended = turn ? [turn] : []
     Object.assign(item, result)
     if (turn) data.logs[id].push(turn)
   }
   item.updated = Date.now()
   wx.setStorageSync(key, data)
+  if (appended) return { item, appendTurns: true, turns: appended }
   return { item, turns: data.logs[item._id] }
 }
 
@@ -63,9 +79,13 @@ async function request(data, mode = storageMode()) {
   if (data.action === 'updateBook') {
     const app = getApp()
     app.bookWrites = (app.bookWrites || 0) + 1
-    try { return await execute(data, mode) } finally { app.bookWrites-- }
+    app.bookRevision = {}
+    try { return await execute(data, mode) } finally {
+      app.bookWrites--
+      app.bookRevision = {}
+    }
   }
-  const writes = !['read', 'list', 'book', 'modelStatus', 'chatVision'].includes(data.action)
+  const writes = !['read', 'readBatch', 'list', 'book', 'modelStatus', 'chatVision'].includes(data.action)
   if (!writes) return execute(data, mode)
   const app = getApp()
   if (mode === 'cloud' && ['create', 'confirm', 'reply', 'ai', 'ask', 'revise', 'compose'].includes(data.action)) {
@@ -87,19 +107,28 @@ async function request(data, mode = storageMode()) {
 }
 
 // 成功响应也可能不完整，不能清空输入后才在页面里发现缺少事项。
-function validResult(action, result) {
+function validResult({ action, id, knownTurns }, result) {
   if (action === 'modelStatus') return typeof result.ai === 'boolean' && typeof result.model === 'string'
   if (action === 'chatVision') return true // 识图模块单独校验气泡
   if (action === 'book' || action === 'updateBook') {
     const book = result.book
     return book && Number.isSafeInteger(book.version) && ['people','projects','relations','events'].every(k => Array.isArray(book[k]))
   }
+  if (action === 'readBatch') return Array.isArray(result.records) &&
+    result.records.every(record => record && validResult({ action: 'read' }, record))
   if (action === 'delete') return result.deleted === true
   if (action === 'list') {
     const rows = values => Array.isArray(values) && values.every(row => row && typeof row === 'object')
     return rows(result.items) && (result.extra == null || rows(result.extra))
   }
-  return !!result.item && result.item._id != null && Array.isArray(result.turns)
+  const { item, turns, appendTurns } = result
+  if (!item || item._id == null || !Array.isArray(turns)) return false
+  if (!appendTurns) return true
+  // 只有当前事项的连续增量可以追加。旧版服务返回的完整历史仍整体替换。
+  const added = action === 'reply' ? 1 : 0
+  return appendTurns === true && item._id === id && Number.isSafeInteger(knownTurns) &&
+    item.count === knownTurns + added && turns.length === added &&
+    (!added || (turns[0] && turns[0].seq === item.count))
 }
 
 async function execute(data, mode) {
@@ -153,7 +182,7 @@ async function transport(data, mode) {
   if (result && !result.ok && result.message === '不支持此操作' && ['create', 'confirm', 'reply'].includes(data.action)) {
     throw new Error('服务正在升级中，请稍后再试')
   }
-  if (!result || result.ok !== true || !validResult(data.action, result)) {
+  if (!result || result.ok !== true || !validResult(data, result)) {
     const message = result && result.ok === false && result.message
     if (typeof message === 'string' && safeCaseMessage.test(message)) throw new Error(message)
     console.warn('unexpected_service_response', data.action)
@@ -196,4 +225,4 @@ function readProfile() {
 function saveProfile(value) {
   wx.setStorageSync(profileKey, cleanProfile(value))
 }
-module.exports = { caseKey: key, readProfile, saveProfile, request, storageMode, present, displayDate, notify, unverified }
+module.exports = { readLocalData, localIndex, localPage, caseKey: key, readProfile, saveProfile, request, storageMode, present, displayDate, notify, unverified }

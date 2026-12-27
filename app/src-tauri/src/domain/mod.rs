@@ -500,12 +500,17 @@ pub fn default_ideas() -> Vec<Idea> {
     ]
 }
 
+// 模板不含用户数据，读取存档时只克隆缺失的条目或标签。
+pub(crate) fn idea_defaults() -> &'static [Idea] {
+    static IDEAS: std::sync::OnceLock<Vec<Idea>> = std::sync::OnceLock::new();
+    IDEAS.get_or_init(default_ideas)
+}
+
 /// 将默认库中尚未存在的 id 并入用户库（升级扩容，不覆盖已有）
 pub fn merge_missing_default_ideas(ideas: &mut Vec<Idea>) {
-    let defaults = default_ideas();
-    for d in defaults {
+    for d in idea_defaults() {
         if !ideas.iter().any(|i| i.id == d.id) {
-            ideas.push(d);
+            ideas.push(d.clone());
         }
     }
 }

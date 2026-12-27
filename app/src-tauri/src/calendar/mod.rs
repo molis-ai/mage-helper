@@ -313,7 +313,7 @@ mod tests {
 
     #[test]
     fn local_write_force_flag_via_facade() {
-        std::env::set_var("MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE", "1");
+        let _guard = local_macos::no_write_guard();
         let state = AppState::new();
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -335,7 +335,6 @@ mod tests {
                 },
             ))
             .unwrap_err();
-        std::env::remove_var("MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE");
         assert!(
             err.contains("拒绝") || err.contains("隐私") || err.contains("试用"),
             "{err}"

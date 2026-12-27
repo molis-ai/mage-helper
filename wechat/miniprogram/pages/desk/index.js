@@ -1,6 +1,6 @@
 const { request, storageMode, notify, readProfile, unverified } = require('../../lib/store')
 const { goalOptions, speakers } = require('../../lib/flow')
-const { firstPage, loadSummary, validSnapshot, currentPage, timePatch, setChanged, listTime } = require('../../lib/desk')
+const { firstPage, loadSummary, validSnapshot, currentPage, timePatch, setChanged } = require('../../lib/desk')
 const { importChat } = require('../../lib/ocr')
 const speech = require('../../lib/speech')
 const { plays, lookup } = require('../../lib/engine')
@@ -157,7 +157,7 @@ Page({
       this.summaryState = state
       const first = await state.first
       if (token !== this.listToken || !currentPage(state)) return
-      require('../../lib/badge').badge(first.items.map(row => ({ status: row.status, ...listTime(row) })), first.items.length < 50)
+      require('../../lib/badge').badge(first.items, first.items.length < 50)
       this.setData({ ...summary, listLoading: false })
     } catch (error) {
       if (token === this.listToken && currentPage(state)) {

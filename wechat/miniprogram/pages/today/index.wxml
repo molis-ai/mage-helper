@@ -51,10 +51,10 @@
         <text wx:if="{{item.overdue}}" class="wait-hint">可跟进</text><text class="slot-arrow">›</text>
       </navigator>
     </block>
-    <block wx:if="{{candidates.length}}">
-      <view class="row section-head"><text class="section-title">待核对档案 · {{candidates.length}}</text><text class="link" wx:if="{{candidates.length > 3}}" bindtap="expand">{{expanded ? '收起' : '看全部'}}</text></view>
+    <block wx:if="{{candidateCount}}">
+      <view class="row section-head"><text class="section-title">待核对档案 · {{candidateCount}}</text><text class="link" wx:if="{{candidateCount > 3}}" bindtap="expand">{{expanded ? '收起' : '看全部'}}</text></view>
       <block wx:for="{{candidates}}" wx:key="id">
-      <navigator wx:if="{{expanded || index < 3}}" class="slot" url="/pages/library/index?caseId={{item.caseId}}&type={{item.type}}">
+      <navigator class="slot" url="/pages/library/index?caseId={{item.caseId}}&type={{item.type}}">
         <view class="grow"><view class="headline">{{item.kind}} · {{item.name}}</view><view class="hint ellipsis">{{item.title}}</view></view>
         <text class="link">核对档案 ›</text>
       </navigator>

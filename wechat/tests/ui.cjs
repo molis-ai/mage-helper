@@ -197,6 +197,7 @@ async function main() {
     for (const width of [375, 320, 430]) {
       tab = await browser.newPage({ viewport: { width, height: width === 320 ? 640 : 790 } })
       await tab.route('**/*', (r) => r.abort())
+      app.onHide()
       storage.clear()
       page = null
       await open('desk')
@@ -408,7 +409,48 @@ async function main() {
       await act('[bindtap="confirmAction"]')
       assert.equal(page.name, 'things')
       assert(!page.data.items.some((row) => row._id === chatId))
-      console.log('PASS', width, notice)
+      const { caseKey } = require(src + '/lib/store')
+      const { create } = require(src + '/lib/flow')
+      const items = Array.from({ length: 104 }, (_, i) => ({
+        ...create({ input: '交付计划第' + i + '项', person: '项目负责人', goal: '确认边界和交付时间' }),
+        _id: 'long_' + i, updated: Date.now() - i * 3600000
+      }))
+      storage.set(caseKey, { items, logs: Object.fromEntries(items.map(r => [r._id, []])) })
+      app.onHide()
+      await open('things')
+      await act('[data-index="2"]')
+      const entries = tab.locator('.entry')
+      assert.equal(await entries.count(), 50)
+      await act('[bindtap="next"]')
+      assert.equal(await entries.count(), 100)
+      const things = page
+      await act('.entry[url$="=long_99"]')
+      assert.equal(page.data.item._id, 'long_99')
+      page.onUnload?.()
+      page = things
+      app.caseList.until = 0
+      await page.onShow()
+      await draw()
+      assert.equal(await entries.count(), 100)
+      await act('[bindtap="next"]')
+      assert.equal(await entries.count(), 104)
+      assert.equal(await tab.locator('[bindtap="next"]').count(), 0)
+      await act('.search-input', '第103项')
+      await new Promise(resolve => setTimeout(resolve, 180))
+      await draw()
+      assert.equal(await entries.count(), 1)
+      await snap('old-match')
+      await act('.entry')
+      assert.equal(page.data.item._id, 'long_103')
+      await open('today')
+      const candidates = tab.locator('navigator[url*="caseId=long_"]')
+      assert.equal(await candidates.count(), 3)
+      await act('[bindtap="expand"]')
+      assert.equal(await candidates.count(), 104)
+      await act('[bindtap="expand"]')
+      assert.equal(await candidates.count(), 3)
+      await snap('long-today')
+      console.log('PASS', width, notice, 'pagination, search, open old case and candidate expansion')
       await tab.close()
     }
   } finally {

@@ -1,9 +1,9 @@
 const { lifecycle } = require('../../lib/records')
 const { day, describe, waitingAge } = require('../../lib/dates')
 const ideas = require('../../lib/ideas')
-const { badge } = require('../../lib/badge')
+const { badge, overdue } = require('../../lib/badge')
 const { rescue, recall, stash, discard } = require('../../lib/drafts')
-const { notify, storageMode } = require('../../lib/store')
+const { notify, storageMode, displayDate } = require('../../lib/store')
 
 Page({
   ...lifecycle,
@@ -39,12 +39,12 @@ Page({
       success: r => r.eventChannel.emit('incoming', { text, source: 'today' }),
       fail: () => notify('打开失败，消息已保留') })
   },
-  data: { text: '', waitTitles: [], loading: true, error: '', actions: [], waiting: [], events: [], risks: [], candidates: [], idea: null },
+  data: { text: '', waitTitles: [], loading: true, error: '', actions: [], waiting: [], events: [], risks: [], candidates: [], candidateCount: 0, idea: null },
   render() {
     const now = Date.now()
     const date = new Date(now)
     const actions = this.cases.filter(c => c.status === 'draft' || c.status === 'active')
-      .slice(0, 3).map(c => ({ ...c, action: c.status === 'draft' ? '核对事实' : c.eventId ? '准备会议' : '继续改稿' }))
+      .slice(0, 3).map(c => ({ _id: c._id, title: c.title, goal: c.goal || '', action: c.status === 'draft' ? '核对事实' : c.eventId ? '准备会议' : '继续改稿' }))
     const waiting = this.cases.filter(c => c.status === 'waiting')
       .sort((a,b) => (a.sentAt || a.updated) - (b.sentAt || b.updated))
     this.waiting = waiting
@@ -63,13 +63,22 @@ Page({
       if ((c.project || c.projectHint) && !projects.has(c._id)) candidates.push({ id: c._id + '_j', caseId: c._id,
         title: c.title, type: 'projects', kind: '项目', name: c.project || c.projectHint })
     }
+    this.candidates = candidates
     const idea = ideas[Math.floor(Date.UTC(date.getFullYear(),date.getMonth(),date.getDate()) / 86400000) % ideas.length]
     this.setData({
       date: (date.getMonth() + 1) + ' 月 ' + date.getDate() + ' 日 · 周' + '日一二三四五六'[date.getDay()],
-      actions, waitTitles: waiting.map(c => c.title + ' · ' + (c.person || c.date)), waiting: waiting.slice(0,3).map(row => ({ ...row, waited: waitingAge(row, now) })), waitCount: waiting.length, events, risks, candidates, idea
+      actions, waitTitles: waiting.map(c => c.title + ' · ' + (c.person || displayDate(c.updated, now))),
+      waiting: waiting.slice(0, 3).map(row => ({
+        _id: row._id, title: row.title, overdue: overdue(row, now), waited: waitingAge(row, now)
+      })),
+      waitCount: waiting.length, events, risks, idea,
+      candidateCount: candidates.length, candidates: this.data.expanded ? candidates : candidates.slice(0, 3)
     })
   },
-  expand() { this.setData({ expanded: !this.data.expanded }) },
+  expand() {
+    const expanded = !this.data.expanded
+    this.setData({ expanded, candidates: expanded ? this.candidates : this.candidates.slice(0, 3) })
+  },
   readIdea() {
     const app = getApp()
     app.openIdea = this.data.idea.id

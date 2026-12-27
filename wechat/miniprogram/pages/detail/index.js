@@ -198,7 +198,7 @@ Page({
         this.applyResult(res)
         if (reply && res.item.status === 'waiting') this.setData({ reply })
       } },
-      success: res => res.eventChannel.emit('case', { item, speech })
+      success: res => res.eventChannel.emit('case', { item, speech, knownTurns: this.data.turns.length })
     })
   },
   applyResult(res, action = 'read') {
@@ -208,7 +208,7 @@ Page({
     if (row.questions) row.questions = row.questions.map((q, index) => ({ ...q, index }))
     const history = {}
     if (!res.appendTurns) history.turns = res.turns
-    else if (res.turns.length) history.turns = this.data.turns.concat(res.turns)
+    else res.turns.forEach((turn, i) => { history['turns[' + (this.data.turns.length + i) + ']'] = turn })
     const previous = this.data
     const saved = this.localDraft
     this.localDraft = null

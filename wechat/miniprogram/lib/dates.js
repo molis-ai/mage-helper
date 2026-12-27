@@ -21,8 +21,10 @@ function month(value, offset) {
   const date = new Date(stamp(value))
   return day(new Date(date.getFullYear(), date.getMonth() + offset, 1))
 }
-function intersects(event, value) {
-  return event.start < stamp(move(value, 1)) && event.end > stamp(value)
+function marked(events, date) {
+  const start = stamp(date)
+  const end = stamp(move(date, 1))
+  return events.some(e => e.start < end && e.end > start)
 }
 function calendar(value, events) {
   const first = month(value, 0)
@@ -32,7 +34,7 @@ function calendar(value, events) {
   const end = month(value, 1)
   while (date < end || slots.length % 7) {
     slots.push({ date, n: Number(date.slice(-2)), other: date < first || date >= end, today: date === today,
-      marked: events.some(e => intersects(e, date)) })
+      marked: marked(events, date) })
     date = move(date, 1)
   }
   return slots
@@ -51,4 +53,4 @@ function waitingAge(row, now = Date.now()) {
   if (hours < 48) return '已等 ' + hours + ' 小时'
   return '已等约 ' + Math.floor(hours / 24) + ' 天'
 }
-module.exports = { calendar, intersects, move, month, day, clock, stamp, describe, waitingAge }
+module.exports = { calendar, marked, move, month, day, clock, stamp, describe, waitingAge }

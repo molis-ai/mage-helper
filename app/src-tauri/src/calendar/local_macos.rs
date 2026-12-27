@@ -516,6 +516,12 @@ fn js_date_expr(iso: &str) -> Result<String, String> {
     Ok(format!("new Date('{esc}')", esc = t.replace('\'', "")))
 }
 
+#[cfg(test)]
+fn run_jxa_write(_: &str) -> Result<String, String> {
+    panic!("单元测试不允许调用系统日历写入脚本");
+}
+
+#[cfg(not(test))]
 fn run_jxa_write(script: &str) -> Result<String, String> {
     let mut child = Command::new("osascript")
         .args(["-l", "JavaScript", "-e", script])
@@ -573,6 +579,32 @@ pub fn clear_cache() {
     }
 }
 
+// 三个用例共享进程变量。保护整个调用，保留外层测试命令原有的禁写设置。
+#[cfg(test)]
+pub(super) fn no_write_guard() -> impl Drop {
+    static LOCK: Mutex<()> = Mutex::new(());
+    const KEY: &str = "MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE";
+
+    struct Guard {
+        _lock: std::sync::MutexGuard<'static, ()>,
+        previous: Option<std::ffi::OsString>,
+    }
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            match &self.previous {
+                Some(value) => std::env::set_var(KEY, value),
+                None => std::env::remove_var(KEY),
+            }
+        }
+    }
+    let guard = Guard {
+        _lock: LOCK.lock().unwrap(),
+        previous: std::env::var_os(KEY),
+    };
+    std::env::set_var(KEY, "1");
+    guard
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -603,7 +635,7 @@ mod tests {
 
     #[test]
     fn create_event_force_no_write_is_honest_err() {
-        std::env::set_var("MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE", "1");
+        let _guard = no_write_guard();
         let err = create_event(EventInput {
             title: "测".into(),
             start: "2026-07-25T10:00:00Z".into(),
@@ -615,7 +647,6 @@ mod tests {
             all_day: false,
         })
         .unwrap_err();
-        std::env::remove_var("MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE");
         assert!(
             err.contains("拒绝") || err.contains("隐私") || err.contains("试用"),
             "{err}"
@@ -715,9 +746,8 @@ process.stdout.write(out);
 
     #[test]
     fn delete_event_force_no_write_is_honest_err() {
-        std::env::set_var("MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE", "1");
+        let _guard = no_write_guard();
         let err = delete_event("any-id").unwrap_err();
-        std::env::remove_var("MAGE_CALENDAR_FORCE_NO_LOCAL_WRITE");
         assert!(
             err.contains("拒绝") || err.contains("隐私") || err.contains("试用"),
             "{err}"

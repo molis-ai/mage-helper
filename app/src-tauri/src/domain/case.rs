@@ -645,7 +645,7 @@ pub struct CaseGroups {
 
 pub fn group_cases(cases: &[Case], resolved_limit: usize) -> CaseGroups {
     let mut g = CaseGroups::default();
-    let mut resolved: Vec<Case> = Vec::new();
+    let mut resolved = Vec::new();
     for c in cases {
         match c.status {
             CaseStatus::NeedAction => g.need_action.push(c.clone()),
@@ -653,7 +653,7 @@ pub fn group_cases(cases: &[Case], resolved_limit: usize) -> CaseGroups {
             CaseStatus::NeedInput | CaseStatus::NeedIntent | CaseStatus::Analyzing => {
                 g.need_input.push(c.clone())
             }
-            CaseStatus::Resolved => resolved.push(c.clone()),
+            CaseStatus::Resolved => resolved.push(c),
             _ => g.other.push(c.clone()),
         }
     }
@@ -661,10 +661,9 @@ pub fn group_cases(cases: &[Case], resolved_limit: usize) -> CaseGroups {
     g.need_action.sort_by(sort_updated);
     g.waiting.sort_by(sort_updated);
     g.need_input.sort_by(sort_updated);
-    resolved.sort_by(sort_updated);
+    resolved.sort_by(|a, b| sort_updated(a, b));
     g.other.sort_by(sort_updated);
-    resolved.truncate(resolved_limit);
-    g.recently_resolved = resolved;
+    g.recently_resolved = resolved.into_iter().take(resolved_limit).cloned().collect();
     g
 }
 
@@ -883,7 +882,8 @@ pub fn build_today_dashboard(
 ) -> TodayDashboard {
     let action_max = action_max.max(1).min(3);
     // Main queue: only things that need the user to act (not waiting-on-other)
-    let mut action_queue: Vec<Case> = cases
+    // 仅复制最终展示的条目。稳定排序保留同一时间戳下的原始顺序。
+    let mut action_queue: Vec<&Case> = cases
         .iter()
         .filter(|c| {
             matches!(
@@ -894,22 +894,20 @@ pub fn build_today_dashboard(
                     | CaseStatus::Analyzing
             )
         })
-        .cloned()
         .collect();
     action_queue.sort_by(|a, b| {
         today_priority(a.status)
             .cmp(&today_priority(b.status))
             .then_with(|| b.updated_at.cmp(&a.updated_at))
     });
-    action_queue.truncate(action_max);
+    let action_queue: Vec<Case> = action_queue.into_iter().take(action_max).cloned().collect();
 
-    let mut waiting: Vec<Case> = cases
+    let mut waiting: Vec<&Case> = cases
         .iter()
         .filter(|c| c.status == CaseStatus::Waiting)
-        .cloned()
         .collect();
     waiting.sort_by(|a, b| a.updated_at.cmp(&b.updated_at)); // older first = waited longer
-    waiting.truncate(5);
+    let waiting: Vec<Case> = waiting.into_iter().take(5).cloned().collect();
 
     // Only cases that still have unapplied person candidates (apply removes them)
     let pending_person_cases: Vec<Case> = cases
@@ -918,19 +916,16 @@ pub fn build_today_dashboard(
             matches!(c.status, CaseStatus::Resolved | CaseStatus::NeedAction | CaseStatus::Waiting)
                 && !c.person_candidates.is_empty()
         })
-        .cloned()
-        .collect::<Vec<_>>()
-        .into_iter()
         .take(5)
+        .cloned()
         .collect();
 
-    let mut meeting_cases: Vec<Case> = cases
+    let mut meeting_cases: Vec<&Case> = cases
         .iter()
         .filter(|c| c.calendar_event_id.is_some() && today_priority(c.status) < 99)
-        .cloned()
         .collect();
     meeting_cases.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-    meeting_cases.truncate(3);
+    let meeting_cases: Vec<Case> = meeting_cases.into_iter().take(3).cloned().collect();
 
     let priority_actions =
         build_today_priority_actions(&action_queue, &meeting_cases, action_max);
@@ -958,15 +953,15 @@ pub fn build_today_dashboard(
     };
 
     let now = chrono::Utc::now();
-    let waiting_age_labels: Vec<String> = waiting
-        .iter()
-        .map(|c| format_waiting_age_label(waiting_age_hours(&c.updated_at, now)))
-        .collect();
-    let waiting_stale_ids: Vec<String> = waiting
-        .iter()
-        .filter(|c| is_waiting_stale(waiting_age_hours(&c.updated_at, now)))
-        .map(|c| c.id.clone())
-        .collect();
+    let mut waiting_age_labels = Vec::with_capacity(waiting.len());
+    let mut waiting_stale_ids = Vec::new();
+    for c in &waiting {
+        let hours = waiting_age_hours(&c.updated_at, now);
+        waiting_age_labels.push(format_waiting_age_label(hours));
+        if is_waiting_stale(hours) {
+            waiting_stale_ids.push(c.id.clone());
+        }
+    }
     let pending_person_count = pending_person_cases.len();
 
     TodayDashboard {
@@ -1347,6 +1342,24 @@ mod tests {
         assert_eq!(c.advice.speech, "原话");
         abandon_case(&mut c, "t3").unwrap();
         assert_eq!(c.status, CaseStatus::Abandoned);
+    }
+
+    #[test]
+    fn limited_queues_keep_priority_and_stable_order() {
+        let mut cases = Vec::new();
+        for (i, updated) in ["t3", "t2", "t1", "t4", "t4", "t0"].iter().enumerate() {
+            for status in [CaseStatus::NeedAction, CaseStatus::Waiting, CaseStatus::Resolved] {
+                let mut c = new_draft(&format!("{}-{i}", status.as_str()), "事项", updated);
+                c.status = status;
+                cases.push(c);
+            }
+        }
+        let today = build_today_dashboard(&cases, &[], &[], 3);
+        let ids = |rows: &[Case]| rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&today.action_queue), ["need_action-3", "need_action-4", "need_action-0"]);
+        assert_eq!(ids(&today.waiting), ["waiting-5", "waiting-2", "waiting-1", "waiting-0", "waiting-3"]);
+        assert_eq!(ids(&group_cases(&cases, 2).recently_resolved), ["resolved-3", "resolved-4"]);
+        assert!(group_cases(&cases, 0).recently_resolved.is_empty());
     }
 
     #[test]

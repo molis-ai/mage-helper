@@ -1,6 +1,8 @@
-const { request, storageMode, readProfile, caseKey } = require('./store')
+const { request, storageMode, readProfile, caseKey, readLocalData } = require('./store')
 const { create } = require('./flow')
 const { plays } = require('./engine')
+const { firstPage, currentPage } = require('./desk')
+const { empty } = require('./workspace')
 const { allCases, getBook } = require('./records')
 const { recall, stash } = require('./drafts')
 const ideas = require('./ideas')
@@ -51,7 +53,7 @@ function convert(thread) {
 function importLegacy() {
   if (storageMode() !== 'local') throw Error('请在本机模式下导入')
   const { threads, input } = legacy()
-  const data = wx.getStorageSync(caseKey) || { items: [], logs: {} }
+  const data = readLocalData()
   let added = 0, skipped = 0
   const ids = new Set(data.items.map(row => row._id))
   for (const thread of threads) {
@@ -75,24 +77,86 @@ function importLegacy() {
   return { added, skipped }
 }
 
-// 只导出业务数据，不复制设备存储、开发配置和凭据。
-async function backup() {
-  const mode = storageMode()
-  const rows = await allCases(true)
-  const book = await getBook()
-  const items = []
-  for (const row of rows) {
-    const { item, turns } = await request({ action: 'read', id: row._id }, mode)
-    if (row.updated !== item.updated || turns.length !== item.count) throw Error('事情有变化，请刷新后重试')
-    items.push({ item, turns })
+const changed = '事情有变化，请刷新后重试'
+function entry(row, item, turns) {
+  if (!item || row._id !== item._id || row.updated !== item.updated || row.count !== item.count ||
+      !Array.isArray(turns) || turns.length !== item.count || turns.some((turn, i) => turn.seq !== i + 1)) {
+    throw Error(changed)
   }
+  return { item, turns }
+}
+
+function localBackup() {
+  const { items, logs, book } = readLocalData()
+  const rows = items.slice().sort((a, b) => b.updated - a.updated)
+  const ids = new Set()
+  return { book: book || empty(), items: rows.map(row => {
+    if (row._id == null || ids.has(row._id)) throw Error(changed)
+    ids.add(row._id)
+    return entry(row, row, logs[row._id])
+  }) }
+}
+
+function batches(rows, size) {
+  const groups = []
+  let group = [], count = 0
+  for (const row of rows) {
+    if (group.length && (group.length === size || count + row.count > 40)) {
+      groups.push(group)
+      group = []
+      count = 0
+    }
+    group.push(row)
+    count += row.count
+  }
+  if (group.length) groups.push(group)
+  return groups
+}
+
+async function readGroup(group) {
+  if (group.length === 1) {
+    const row = group[0]
+    const { item, turns } = await request({ action: 'read', id: row._id }, 'cloud')
+    return [entry(row, item, turns)]
+  }
+  const { records } = await request({ action: 'readBatch', ids: group.map(row => row._id) }, 'cloud')
+  if (records.length !== group.length) throw Error(changed)
+  return records.map(({ item, turns }, i) => entry(group[i], item, turns))
+}
+
+async function cloudBackup(active) {
+  const app = getApp()
+  const state = firstPage('cloud', true)
+  const revision = app.bookRevision
+  const check = () => {
+    if (!active() || !currentPage(state) || app.bookWrites || revision !== app.bookRevision) throw Error(changed)
+  }
+  const [rows, book, first] = await Promise.all([allCases(state), getBook(), state.first])
+  // 旧云函数未声明批量读取能力，继续走原有 read 接口。
+  const size = Number.isSafeInteger(first.exportBatchSize) ? Math.max(1, Math.min(6, first.exportBatchSize)) : 1
+  const groups = batches(rows, size)
+  const items = []
+  for (let i = 0; i < groups.length; i += 3) {
+    check()
+    const results = await Promise.all(groups.slice(i, i + 3).map(readGroup))
+    for (const group of results) items.push(...group)
+  }
+  check()
+  return { book, items }
+}
+
+// 只导出业务数据，不复制设备存储、开发配置和凭据。
+async function backup(active = () => true) {
+  const mode = storageMode()
+  const { items, book } = mode === 'local' ? localBackup() : await cloudBackup(active)
+  if (mode !== storageMode() || !active()) throw Error(changed)
   const favorites = wx.getStorageSync('mage.demo.idea.favs.v1')
   return JSON.stringify({ format: 'mage.wechat.v1', created: new Date().toISOString(), mode,
     profile: readProfile(), favorites: Array.isArray(favorites) ? favorites : [], book, items }, null, 2)
 }
 async function shareBackup(page) {
   if (!wx.shareFileMessage || !wx.getFileSystemManager) throw Error('当前微信无法导出文件')
-  const content = await backup()
+  const content = await backup(() => !page.gone && !page.hidden)
   if (page.gone || page.hidden) return
   const fs = wx.getFileSystemManager()
   const fileName = 'mage-' + Date.now() + '.json'

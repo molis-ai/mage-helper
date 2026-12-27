@@ -1,5 +1,6 @@
 const { kinds, fields } = require('../../lib/workspace')
 const { lifecycle, uid, confirmRemove } = require('../../lib/records')
+const { listRow } = require('../../lib/desk')
 const { request, notify } = require('../../lib/store')
 const { rescue } = require('../../lib/drafts')
 
@@ -14,14 +15,15 @@ Page({
   ...lifecycle,
   data: {
     type: 'people', kind: '人物', term: '', caseId: '', caseTitle: '', candidate: '', selected: null,
-    items: [], fields: [], editing: false, values: {}, related: [], peers: [], edges: [], graph: false,
-    enrichId: '', available: [], caseChoices: [], kinds, relation: null, loading: true, busy: false, error: ''
+    items: [], fields: [], editing: false, values: {}, related: [], edges: [], graph: false,
+    enrichId: '', caseChoices: [], kinds, relation: null, loading: true, busy: false, error: ''
   },
   onLoad({ type, id, caseId } = {}) {
     this.selectedId = id
     this.setData({ caseId: caseId || '' })
     this.choose(type)
   },
+  needsCases() { return !!(this.data.caseId || this.selectedId) },
   choose(type) {
     const projects = type === 'projects'
     type = projects ? 'projects' : 'people'
@@ -37,30 +39,41 @@ Page({
   render() {
     if (!this.book) return
     const { caseId, type, term } = this.data
-    const current = this.cases.find(c => c._id === caseId)
+    const current = caseId && this.cases.find(c => c._id === caseId)
     if (caseId && !current) return this.setData({ error: '事情已删除，请返回' })
     const hint = current && (type === 'people' ? current.person || current.personHint : current.project || current.projectHint)
     const all = this.book[type]
     const selected = all.find(row => row.id === this.selectedId)
     const query = term.trim().toLowerCase()
     const matches = row => Object.keys(labels[type]).some(key => row[key].toLowerCase().includes(query))
-    const visible = all.filter(matches)
+    const visible = selected ? [] : query ? all.filter(matches) : all
     const items = visible.map(row => ({
       id: row.id, name: row.name, description: row.role || row.goal || row.cares || row.risks || '',
       linked: !!caseId && row.caseIds.includes(caseId), count: row.caseIds.length,
       candidate: !!hint && row.name === hint
     })).sort((a,b) => Number(b.linked) - Number(a.linked) || Number(b.candidate) - Number(a.candidate))
-    const names = new Map(this.book.people.map(p => [p.id, p.name]))
-    const edges = this.book.relations.filter(r => selected ? r.from === selected.id || r.to === selected.id
-      : visible.some(p => r.from === p.id || r.to === p.id)).map(r => ({ ...r, source: names.get(r.from), target: names.get(r.to) }))
-    const peers = this.book.people.filter(p => !selected || p.id !== selected.id).map(p => ({ id: p.id, name: p.name }))
-    const related = selected ? this.cases.filter(c => selected.caseIds.includes(c._id)) : []
-    const available = selected ? this.cases.filter(c => !selected.caseIds.includes(c._id)) : []
+    let edges = []
+    if (type === 'people' && (this.data.graph || selected)) {
+      const names = new Map(this.book.people.map(p => [p.id, p.name]))
+      const ids = new Set(selected ? [selected.id] : visible.map(p => p.id))
+      edges = this.book.relations.filter(r => ids.has(r.from) || ids.has(r.to))
+        .map(r => ({ ...r, source: names.get(r.from), target: names.get(r.to) }))
+    }
+    const related = [], available = []
+    if (selected) {
+      const now = Date.now()
+      const linked = new Set(selected.caseIds)
+      for (const row of this.cases) {
+        if (linked.has(row._id)) related.push(listRow(row, now))
+        else available.push(listRow(row, now))
+      }
+    }
+    this.available = available
     this.setData({
-      available: available.map(c => c._id), caseChoices: available.map(c => c.title + ' · ' + c.label + ' · ' + c.date),
+      caseChoices: available.map(c => c.title + ' · ' + c.label + ' · ' + c.date),
       items, selected: selected || null, related, openCount: related.filter(r => r.status !== 'closed').length,
       caseTitle: current ? current.title : '', candidate: hint && !all.some(row => row.name === hint) ? hint : '',
-      edges, peers, relation: null, error: this.selectedId && !selected ? '该档案已删除' : ''
+      edges, relation: null, error: this.selectedId && !selected ? '该档案已删除' : ''
     })
   },
   async edit(e) {
@@ -130,8 +143,9 @@ Page({
       }))
   },
   linkCase(e) {
-    const { type, selected, available } = this.data
-    const caseId = available[e.detail.value]
+    const { type, selected } = this.data
+    const row = this.available[e.detail.value]
+    const caseId = row && row._id
     if (selected && caseId) return this.commit({ type, id: selected.id, caseId, op: 'link' }, () => notify('已关联事情'))
   },
   unlinkCase(e) {
@@ -152,10 +166,11 @@ Page({
     rescue(type === 'people' ? { person: selected.name } : { project: selected.name })
   },
   editRelation(e) {
-    const { selected, peers } = this.data
-    if (!peers.length) return notify('请先添加另一位人物')
+    const { selected } = this.data
+    const peer = this.book.people.find(p => p.id !== selected.id)
+    if (!peer) return notify('请先添加另一位人物')
     const existing = this.book.relations.find(r => r.id === e.currentTarget.dataset.id)
-    const relation = existing || { from: selected.id, to: peers[0].id, kind: kinds[0], note: '' }
+    const relation = existing || { from: selected.id, to: peer.id, kind: kinds[0], note: '' }
     this.setData({ relation, peerNames: this.book.people.map(p => p.name),
       fromName: this.book.people.find(p => p.id === relation.from).name,
       toName: this.book.people.find(p => p.id === relation.to).name, error: '' })

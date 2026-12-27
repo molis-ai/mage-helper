@@ -1,10 +1,11 @@
 // Node.js 18+。仅主动请求时读取本事项最近十轮对话。
 const { cleanProfile } = require('./profile')
+const contextTurns = exports.contextTurns = 10
 exports.getAdvice = async (item, turns, preferences, event = {}) => {
   const { input, person, project, facts, unknown, goal, idea } = item
   const context = { input, person, project, facts, unknown, goal, idea,
     scene: item.scene, notes: item.notes, materials: item.materials, speakers: item.speakers, evidence: item.evidence,
-    turns: turns.slice(-10).map(({ speech, reply }) => ({ speech, reply })) }
+    turns: turns.slice(-contextTurns).map(({ speech, reply }) => ({ speech, reply })) }
   const asking = event.action === 'ask'
   if (asking || event.action === 'revise') {
     context.speech = item.edited || item.advice.speech

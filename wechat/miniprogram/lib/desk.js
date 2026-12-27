@@ -1,4 +1,6 @@
-const { present, displayDate, request, storageMode } = require('./store')
+const { localIndex, localPage, displayDate, request, storageMode } = require('./store')
+const { labels } = require('./flow')
+const { overdue } = require('./badge')
 const ranks = { active: 0, draft: 1, waiting: 2 }
 const limit = 3
 const listTTL = 12000
@@ -7,10 +9,11 @@ const pageSize = 50
 const byTime = (a, b) => b.updated - a.updated
 
 function listTime(row, now = Date.now()) {
-  return {
-    date: displayDate(row.updated, now),
-    overdue: row.status === 'waiting' && now - (row.sentAt || row.updated) > 86400000
-  }
+  return { date: displayDate(row.updated, now), overdue: overdue(row, now) }
+}
+
+function listRow(row, now) {
+  return { ...row, label: labels[row.status], ...listTime(row, now) }
 }
 
 // 仅通过路径更新可见行，不把整组卡片传回视图。
@@ -41,7 +44,7 @@ function summarize(items, now = Date.now()) {
   const projects = suggestions('project')
   const recent = list.filter(row => Object.prototype.hasOwnProperty.call(ranks, row.status))
     .sort((a, b) => ranks[a.status] - ranks[b.status] || byTime(a, b))
-    .slice(0, limit).map(row => ({ ...present(row), ...listTime(row, now) }))
+    .slice(0, limit).map(row => listRow(row, now))
   return { recent, people, projects }
 }
 
@@ -54,19 +57,27 @@ function validSnapshot(state) {
 function currentPage(state) {
   const app = getApp()
   if (!validSnapshot(state)) return false
-  if (state.mode === 'local') return true
   // 首批失败立即淘汰；只有最后一次请求能显示失败信息。
   if (state.failed) return !app.caseList && state.serial === app.listSerial
   return app.caseList === state
 }
 
 // 单次响应超时与缓存复用期限独立，多页遍历没有总时限。
-async function readList(mode, offset, withSummary = false) {
+async function readList(state, offset, withSummary = false) {
+  const { mode } = state
+  if (mode === 'local') {
+    if (!state.localRows) {
+      const { rows, book } = localIndex()
+      state.localRows = rows
+      state.book = { revision: getApp().bookRevision, value: Promise.resolve(book) }
+    }
+    return localPage(state.localRows, offset, withSummary)
+  }
   const started = Date.now()
   const data = { action: 'list', offset }
   if (withSummary) data.withSummary = true
   const result = await request(data, mode)
-  if (mode === 'cloud' && Date.now() - started >= requestTimeout) {
+  if (Date.now() - started >= requestTimeout) {
     throw new Error('读取超时，请重试')
   }
   if (!withSummary || !result.extra) return result
@@ -87,19 +98,24 @@ async function readList(mode, offset, withSummary = false) {
   return { ...result, items: items.sort(byTime), extra }
 }
 
-// 两个标签页共用首批数据及在途请求。只在当前前台会话短暂复用云端列表。
+// 共享前台会话的首批与在途请求。后续遍历仍要验证首尾边界。
+function cachedPage(mode) {
+  const state = getApp().caseList
+  return state && state.mode === mode && Date.now() < state.until && currentPage(state) ? state : null
+}
+
 function firstPage(mode, refresh = false) {
   const app = getApp()
   if (app.listMode !== mode) {
     app.caseRevision = {}
     app.listMode = mode
   }
-  const cached = app.caseList
-  if (!refresh && mode === 'cloud' && cached && Date.now() < cached.until && currentPage(cached)) return cached
+  const cached = !refresh && cachedPage(mode)
+  if (cached) return cached
   const serial = app.listSerial = (app.listSerial || 0) + 1
   const state = { mode, serial, revision: app.caseRevision, until: Date.now() + listTTL }
-  app.caseList = mode === 'cloud' ? state : null
-  state.first = readList(mode, 0, true).catch(error => {
+  app.caseList = state
+  state.first = readList(state, 0, true).catch(error => {
     if (app.caseList === state) {
       state.failed = true
       app.caseList = null
@@ -144,16 +160,17 @@ function sameRecord(a, b) {
 
 // 删除会使后页前移，且可能没有重复 ID。跨边界回读一段，同时核对
 // 上页末项和本页前缀，即使本页为空也必须确认上页末项仍在原位。
-async function nextBatch(rows, ids, mode, active, continues) {
+async function nextBatch(rows, ids, state, active, continues) {
+  const { mode } = state
   const offset = rows.length
-  const { items } = await readList(mode, offset)
+  const { items } = await readList(state, offset)
   if (!active()) throw new Error('列表已变化，请刷新')
   const last = rows[offset - 1]
   if (!validBatch(items, ids, last)) return null
   // 连续遍历逐页检查顺序及重复，只在整组结束时复核末页边界和首批。
   if (items.length === pageSize && continues && continues(items)) return items
   if (mode === 'cloud') {
-    const { items: check } = await readList(mode, offset - 1)
+    const { items: check } = await readList(state, offset - 1)
     if (!active()) throw new Error('列表已变化，请刷新')
     if (check.length !== Math.min(pageSize, items.length + 1)) return null
     for (let i = 0; i < check.length; i++) {
@@ -162,7 +179,7 @@ async function nextBatch(rows, ids, mode, active, continues) {
     }
     // 删除和置顶可能抵消偏移，边界完全相同。绕过首批缓存复核整页，
     // 不请求摘要，也不把核对结果写回共享句柄。
-    const { items: first } = await readList(mode, 0)
+    const { items: first } = await readList(state, 0)
     if (!active()) throw new Error('列表已变化，请刷新')
     if (first.length !== pageSize || !first.every((row, i) => sameRecord(row, rows[i]))) return null
   }
@@ -179,7 +196,7 @@ async function collectCandidates(state, { items, extra }) {
   let batch = items
   let activeCount = items.filter(row => row.status === 'active').length
   while (batch.length === pageSize && activeCount < limit) {
-    batch = await nextBatch(rows, ids, state.mode, () => currentPage(state),
+    batch = await nextBatch(rows, ids, state, () => currentPage(state),
       items => activeCount + items.filter(row => row.status === 'active').length < limit)
     if (!batch) return null
     rows.push(...batch)
@@ -194,7 +211,7 @@ async function candidates(state) {
   if (!currentPage(state)) throw new Error('列表已变化，请刷新')
   // 同一句柄内只重读一次。其他标签页等整组验证成功再使用新的首批。
   let recovered
-  state.first = readList(state.mode, 0, true).then(async first => {
+  state.first = readList(state, 0, true).then(async first => {
     recovered = await collectCandidates(state, first)
     if (!recovered) throw new Error('列表仍在变化，请重试')
     return first
@@ -227,6 +244,6 @@ async function loadSummary(refresh = false, state = firstPage(storageMode(), ref
 }
 
 module.exports = {
-  summarize, firstPage, loadSummary, currentPage, pageGuard, validSnapshot,
-  listTime, timePatch, setChanged, pageSize, validBatch, nextBatch
+  summarize, cachedPage, firstPage, loadSummary, currentPage, pageGuard, validSnapshot,
+  listRow, timePatch, setChanged, pageSize, validBatch, nextBatch
 }

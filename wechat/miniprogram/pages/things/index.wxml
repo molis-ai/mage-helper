@@ -56,5 +56,5 @@
   </view>
 
   <view wx:if="{{loadingMore}}" class="hint gap">正在加载更多…</view>
-  <button wx:elif="{{more && !refreshing}}" class="secondary gap" bindtap="next">加载更早的事情</button>
+  <button wx:elif="{{(moreMatches || more) && !refreshing}}" class="secondary gap" bindtap="next">加载更早的事情</button>
 </view>

@@ -8,3 +8,5 @@ for suite in ai-default mobile demo performance chat-ocr ocr-transport cloud-cha
   echo "== $suite =="
   node "tests/$suite.cjs"
 done
+echo "== benchmark =="
+node tests/benchmark.cjs --check

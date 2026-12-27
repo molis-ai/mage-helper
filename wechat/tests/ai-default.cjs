@@ -35,16 +35,28 @@ function collection(data, name) {
       }
     },
     where(query) {
-      const rows = [...table.values()].filter(r => Object.keys(query).every(k => query[k] === r[k]))
+      const rows = [...table.values()].filter(r => Object.keys(query).every(k => typeof query[k] === 'function' ? query[k](r[k]) : query[k] === r[k]))
       return {
-        orderBy() { return this }, skip() { return this }, limit() { return this }, field() { return this },
-        async get() { return { data: structuredClone(rows) } }
+        offset: 0, size: rows.length,
+        orderBy(key, direction) {
+          rows.sort((a, b) => (a[key] - b[key]) * (direction === 'asc' ? 1 : -1))
+          return this
+        },
+        skip(n) { this.offset = n; return this },
+        limit(n) { this.size = n; return this },
+        field() { return this },
+        async get() {
+          if (name === 'mage_turns') turnReads.push([this.offset, this.size])
+          return { data: structuredClone(rows.slice(this.offset, this.offset + this.size)) }
+        }
       }
     }
   }
 }
+const turnReads = []
 let serial = Promise.resolve()
 const db = {
+  command: { in: ids => value => ids.includes(value) },
   collection: name => collection(tables, name),
   runTransaction(fn) {
     const work = serial.then(async () => {
@@ -99,7 +111,13 @@ require('../miniprogram/app')
 app.globalData.mode = 'cloud'
 function open(name) {
   require('../miniprogram/pages/' + name + '/index')
-  return { ...page, data:structuredClone(page.data), setData(v) { Object.assign(this.data, v) } }
+  return { ...page, data:structuredClone(page.data), setData(patch) {
+    for (const [key, value] of Object.entries(patch)) {
+      const turn = /^turns\[(\d+)\]$/.exec(key)
+      if (turn) this.data.turns[turn[1]] = value
+      else this.data[key] = value
+    }
+  } }
 }
 const form = { input:'客户想改会议时间', goal:'确定一个新时间' }
 const create = (requestId, extra) => invoke({ action:'advise', operation:'create', form,
@@ -303,6 +321,59 @@ async function test() {
   assert.equal((await readBook()).people[0].caseIds.length,0)
   assert.equal((await call('read',7,{})).ok,false)
   console.log('PASS: tenant-checked book, transactional links, capture retry, alignment, private Q&A, rewrite and cleanup')
+  const long = (await create('long-history')).item
+  const caseId = long._id
+  tables.mage_cases.get(caseId).count = 39
+  for (let seq = 39; seq > 0; seq--) {
+    tables.mage_turns.set(caseId + '_' + seq, { owner: user, caseId, seq, speech:'之前', reply:'回复' + seq })
+  }
+  tables.mage_turns.set('foreign', { owner: 'bob', caseId, seq: 37, reply:'无关回复' })
+  const update = (action, version, form, knownTurns = 39) =>
+    invoke({ action, version, form, id: caseId, knownTurns, aiConsent: true })
+  turnReads.length = 0
+  const edited = await update('edit', 1, { speech:'新稿' })
+  assert.ok(edited.appendTurns)
+  assert.equal(edited.turns.length, 0)
+  assert.equal(edited.item.edited, '新稿')
+  assert.deepEqual(turnReads, [])
+  const mismatch = await update('notes', 2, { notes:'同步笔记' }, 38)
+  assert.ok(!mismatch.appendTurns)
+  assert.equal(mismatch.turns.length, 39)
+  assert.equal(mismatch.turns[0].seq, 1)
+  turnReads.length = 0
+  const askedAgain = await update('ask', 3, { question:'还要问什么？' })
+  assert.ok(askedAgain.appendTurns)
+  assert.deepEqual(prompts.at(-1).turns.map(t => t.reply), Array.from({length:10}, (_,i) => '回复' + (30 + i)))
+  await update('sent', 4, { speech:'确认排期' })
+  const answered = await update('reply', 5, { reply:'回复40' })
+  assert.equal(answered.turns.length, 1)
+  assert.equal(answered.turns[0].seq, 40)
+  assert.deepEqual(prompts.at(-1).turns.map(t => t.reply), Array.from({length:10}, (_,i) => '回复' + (31 + i)))
+  assert.deepEqual(turnReads, [[29, 10], [30, 9]])
+  const reopened = await invoke({ action:'read', id:caseId })
+  assert.equal(reopened.turns.length, 40)
+  assert.equal(reopened.turns[39].reply, '回复40')
+  console.log('PASS: incremental edit, stale history recovery, 10-turn AI context and full reopen at 40 turns')
+  const batch = ids => invoke({ action:'readBatch', ids })
+  const empty = (await create('empty-history')).item._id
+  const listed = await invoke({ action:'list', withSummary:true })
+  assert.equal(listed.exportBatchSize, 6)
+  const exported = await batch([empty, caseId])
+  assert.deepEqual(exported.records.map(r => r.item._id), [empty, caseId])
+  assert.equal(exported.records[1].turns.length, 40)
+  assert.equal(exported.records[1].turns[0].reply, '回复1')
+  assert.ok(!JSON.stringify(exported.records).includes('owner'))
+  assert.equal((await batch([id, caseId])).ok, false) // 合计超 40 轮
+  assert.equal((await batch([empty, empty])).ok, false)
+  user = 'bob'
+  const foreign = (await create('private-history')).item._id
+  user = 'alice'
+  const mixed = await batch([empty, foreign])
+  assert.equal(mixed.ok, false)
+  assert.equal(mixed.records, undefined)
+  tables.mage_turns.delete(caseId + '_12')
+  assert.equal((await batch([empty, caseId])).ok, false)
+  console.log('PASS: bounded export, order, owner isolation, duplicate IDs and missing turns')
 }
 process.exitCode = 1
 test().then(() => { process.exitCode = 0 }).catch(e => console.error(e))

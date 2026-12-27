@@ -1,24 +1,30 @@
-const { storageMode, present } = require('../../lib/store')
+const { storageMode } = require('../../lib/store')
 const {
-  firstPage, currentPage, pageGuard, validSnapshot, listTime, timePatch, setChanged,
+  firstPage, currentPage, pageGuard, validSnapshot, listRow, timePatch, setChanged,
   pageSize, validBatch, nextBatch
 } = require('../../lib/desk')
+const { allCases } = require('../../lib/records')
+const { labels } = require('../../lib/flow')
 const filters = ['全部', '待确认', '待行动', '等回复', '已结案']
 
 // 发生偏移漂移时，从头读到用户请求的那一页。全部通过校验后才替换视图。
 async function readPages(page, limit, active, filtered) {
   const { items } = await page.first
   if (!active()) return
+  if (filtered()) {
+    const rows = await allCases(page)
+    return { rows, more: false, scanned: true }
+  }
   const ids = new Set()
   if (!validBatch(items, ids)) throw new Error('列表仍在变化，请重试')
-  const rows = items.map(present)
+  const rows = items.slice()
   let more = items.length === pageSize
   // 首屏请求可能还没返回，用户已经点了状态或输入了关键词。
   const needed = count => filtered() || count < limit
   while (more && needed(rows.length)) {
-    const batch = await nextBatch(rows, ids, page.mode, active, () => needed(rows.length + pageSize))
+    const batch = await nextBatch(rows, ids, page, active, () => needed(rows.length + pageSize))
     if (!batch) return null
-    rows.push(...batch.map(present))
+    rows.push(...batch)
     more = batch.length === pageSize
   }
   return { rows, more }
@@ -35,6 +41,7 @@ Page({
     refreshing: false,
     loadingMore: false,
     more: false,
+    moreMatches: false,
     error: ''
   },
   onShow() {
@@ -48,13 +55,13 @@ Page({
   filtered() { return !!(this.data.term.trim() || this.data.filter) },
   async filteredList(patch) {
     this.filterItems(patch)
-    if (this.data.more && this.filtered()) await this.load(false, true, Number.MAX_SAFE_INTEGER)
+    if (this.data.more && this.filtered()) await this.load(false, false, Number.MAX_SAFE_INTEGER)
   },
   onUnload() {
     this.token = null
     clearTimeout(this.searchTimer)
   },
-  onReachBottom() { if (this.data.more) this.load(true) },
+  onReachBottom() { return this.next() },
   async onPullDownRefresh() {
     try { await this.load(false, true, this.filtered() ? Number.MAX_SAFE_INTEGER : 0) }
     finally { if (wx.stopPullDownRefresh) wx.stopPullDownRefresh() }
@@ -65,7 +72,8 @@ Page({
     this.loadedFirst = null
     this.reloadLimit = 0
     this.all = []
-    return { items: [], counts: [0, 0, 0, 0, 0], more: false }
+    this.matches = []
+    return { items: [], moreMatches: false, counts: [0, 0, 0, 0, 0], more: false }
   },
   async load(append, refresh = false, recovery = 0) {
     const { loading, refreshing, loadingMore, more } = this.data
@@ -115,8 +123,16 @@ Page({
     try {
       if (extend) {
         const ids = new Set(this.all.map(row => row._id))
-        const items = await nextBatch(this.all, ids, mode, active)
-        if (items) result = { rows: items.map(present), more: items.length === pageSize }
+        // 筛选可能与在途翻页交错。接着读到末页，复核一次首尾边界。
+        let scan = false
+        const items = await nextBatch(this.all, ids, page, active, () => {
+          scan = this.filtered()
+          return scan
+        })
+        if (items && scan) {
+          const rows = await allCases(page, { rows: this.all.concat(items), ids })
+          result = { rows, more: false, scanned: true }
+        } else if (items) result = { rows: items, more: items.length === pageSize }
       } else {
         const limit = this.filtered() ? Number.MAX_SAFE_INTEGER : append ? this.all.length + pageSize : this.reloadLimit || pageSize
         result = await readPages(page, limit, active, () => this.filtered())
@@ -144,31 +160,53 @@ Page({
     }
     const { rows } = result
     this.reloadLimit = 0
-    this.all = extend ? this.all.concat(rows) : rows
+    const appendRows = extend && !result.scanned
+    this.all = appendRows ? this.all.concat(rows) : rows
     this.page = page
     this.loadedFirst = first
-    this.filterItems({ ...done, more: result.more })
+    this.filterItems({ ...done, more: result.more }, result.scanned || this.filtered() ? pageSize : this.all.length, appendRows)
   },
-  next() { if (this.data.more) return this.load(true) },
+  next() {
+    if (this.data.loading || this.data.refreshing || this.data.loadingMore) return
+    if (!this.data.moreMatches) {
+      if (this.data.more) return this.load(true)
+      return
+    }
+    if (!validSnapshot(this.page)) return this.load(false)
+    this.showMatches({}, this.data.items.length + pageSize, true)
+  },
   retry() { return this.load(this.retryAppend, !this.retryAppend, this.reloadLimit) },
-  filterItems(patch = {}) {
+  filterItems(patch = {}, limit = pageSize, append = false) {
     clearTimeout(this.searchTimer)
     const reset = this.discardInvalid()
     const { term, filter } = { ...this.data, ...patch }
     const list = this.all || []
     const q = term.trim().toLowerCase()
     const counts = [0, 0, 0, 0, 0]
-    require('../../lib/badge').badge(list.map(row => ({ status: row.status, ...listTime(row) })), !(patch.more ?? this.data.more))
-    const items = []
-    const now = Date.now()
+    require('../../lib/badge').badge(list, !(patch.more ?? this.data.more))
+    const matches = []
     for (const row of list) {
       if (q && ![row.title, row.person, row.project, row.goal].join(' ').toLowerCase().includes(q)) continue
-      const index = filters.indexOf(row.label)
+      const index = filters.indexOf(labels[row.status])
       counts[0]++
       if (index > 0) counts[index]++
-      if (!filter || index === filter) items.push({ ...row, ...listTime(row, now) })
+      if (!filter || index === filter) matches.push(row)
     }
-    this.setData({ ...patch, ...reset, items, counts })
+    this.matches = matches
+    this.showMatches({ ...patch, ...reset, counts }, limit, append && !q && !filter)
+  },
+  // 计数和检索覆盖完整结果，视图只接收已翻到的行。追加时保留上屏滚动位置。
+  showMatches(patch, limit, append) {
+    const now = Date.now()
+    const end = Math.min(limit, this.matches.length)
+    patch.moreMatches = end < this.matches.length
+    if (append) {
+      Object.assign(patch, timePatch(this.data.items, 'items'))
+      for (let i = this.data.items.length; i < end; i++) patch['items[' + i + ']'] = listRow(this.matches[i], now)
+    } else {
+      patch.items = this.matches.slice(0, end).map(row => listRow(row, now))
+    }
+    this.setData(patch)
   },
   search(e) {
     clearTimeout(this.searchTimer)

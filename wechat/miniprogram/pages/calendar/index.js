@@ -1,7 +1,7 @@
 const { uid, lifecycle, confirmRemove } = require('../../lib/records')
 const { notify } = require('../../lib/store')
 const { rescue } = require('../../lib/drafts')
-const { calendar, intersects, move, month, day, clock, stamp, describe } = require('../../lib/dates')
+const { calendar, marked, move, month, day, clock, stamp, describe } = require('../../lib/dates')
 
 Page({
   ...lifecycle,
@@ -18,15 +18,19 @@ Page({
     const { date, upcoming, range, focus } = this.data
     const first = stamp(date)
     const end = stamp(move(date, range))
-    const events = this.book.events.filter(e => upcoming ? e.end > Date.now() : e.start < end && e.end > first)
+    const now = Date.now()
+    const byEvent = new Map()
+    for (const row of this.cases) {
+      if (row.eventId && !byEvent.has(row.eventId)) byEvent.set(row.eventId, row._id)
+    }
+    const events = this.book.events.filter(e => upcoming ? e.end > now : e.start < end && e.end > first)
       .sort((a,b) => Number(b.id === focus) - Number(a.id === focus) || a.start - b.start).map(e => {
-        const linked = this.cases.find(row => row.eventId === e.id)
-        return { ...e, when: describe(e), caseId: linked ? linked._id : '' }
+        return { ...e, when: describe(e), caseId: byEvent.get(e.id) || '' }
       })
     const days = range === 1 ? [] : Array.from({ length: range }, (_, i) => {
       const value = move(date, i)
       return { date: value, n: +value.slice(-2), label: this.data.week[(new Date(stamp(value)).getDay() + 6) % 7],
-        marked: events.some(e => intersects(e, value)) }
+        marked: marked(events, value) }
     })
     this.setData({ days, grid: range === 1 ? calendar(date, this.book.events) : [], events, month: date.slice(0,7),
       period: range === 1 ? date : date.slice(5) + ' 至 ' + move(date, range - 1).slice(5) })

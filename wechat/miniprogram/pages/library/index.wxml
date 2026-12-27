@@ -87,7 +87,7 @@
   <block wx:if="{{selected && !editing}}">
     <view class="section-head row">
       <text class="section-title">关联事情</text>
-      <picker wx:if="{{available.length}}" range="{{caseChoices}}" bindchange="linkCase" disabled="{{busy || loading || relation}}"><text class="link">＋ 关联已有事情</text></picker>
+      <picker wx:if="{{caseChoices.length}}" range="{{caseChoices}}" bindchange="linkCase" disabled="{{busy || loading || relation}}"><text class="link">＋ 关联已有事情</text></picker>
     </view>
     <view class="slot" wx:for="{{related}}" wx:key="_id">
       <navigator class="grow" url="/pages/detail/index?id={{item._id}}">
@@ -96,7 +96,7 @@
       </navigator>
       <button class="chip" data-case="{{item._id}}" bindtap="unlinkCase" disabled="{{busy || loading || relation}}">解除关联</button>
     </view>
-    <view class="hint" wx:if="{{!related.length}}">{{available.length ? '选一件相关的事情，方便下次回看。' : '暂无关联，建事后可以来这里关联。'}}</view>
+    <view class="hint" wx:if="{{!related.length}}">{{caseChoices.length ? '选一件相关的事情，方便下次回看。' : '暂无关联，建事后可以来这里关联。'}}</view>
     <view class="quiet-action danger-link" bindtap="remove">删除{{kind}}档案</view>
   </block>
 </view>

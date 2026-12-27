@@ -26,7 +26,7 @@ app.globalData.mode = 'cloud'
 const { request } = require('../miniprogram/lib/store')
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const definitions = {}
-function open(name) {
+function open(name, copy = structuredClone) {
   if (!definitions[name]) {
     require('../miniprogram/pages/' + name + '/index')
     definitions[name] = pageDefinition
@@ -40,7 +40,7 @@ function open(name) {
         const parts = key.replace(/\[(\d+)\]/g, '.$1').split('.')
         const field = parts.pop()
         const target = parts.reduce((obj, part) => obj[part], this.data)
-        target[field] = structuredClone(value)
+        target[field] = copy(value)
       }
       if (done) done()
     }
@@ -122,6 +122,16 @@ async function test() {
   queue.shift().finish({ item: { ...row('new'), count: 1 }, turns: [{ seq: 1 }] })
   await tick()
   detail.data.reply = '收到'
+  for (const [id, turns] of [['new', []], ['new', [{ seq: 3 }]], ['other', [{ seq: 2 }]]]) {
+    const broken = detail.run('reply')
+    take('reply')({ item: { ...row(id), count: 2 }, appendTurns: true, turns })
+    await broken
+    assert.ok(detail.data.error)
+    assert.equal(detail.data.busy, false)
+    assert.equal(detail.data.reply, '收到')
+    assert.equal(detail.data.item._id, 'new')
+    assert.deepEqual(detail.data.turns.map(t => t.seq), [1])
+  }
   const reply = detail.run('reply')
   assert.equal(queue[0].data.knownTurns, 1)
   detail.patches.length = 0
@@ -164,6 +174,143 @@ async function verifyFirst(items) {
   take()({ items: items.slice(0, 50) })
 }
 
+async function filterDuringBoundary() {
+  const things = open('things')
+  const rows = batch('a'), second = batch('b'), tail = [row('最后一条')]
+  const initial = things.onShow()
+  take()({ items: rows })
+  await initial
+  const paging = things.next()
+  take('list', 50)({ items: second })
+  await tick()
+  // 第二页已返回，复核两页边界时才开始检索。
+  assert.equal(queue[0].data.offset, 49)
+  await things.filteredList({ term: '最后' })
+  await boundary(50, rows[49], second)
+  await verifyFirst(rows)
+  await tick()
+  take('list', 100)({ items: tail })
+  await boundary(100, second[49], tail)
+  await verifyFirst(rows)
+  await paging
+  assert.deepEqual(things.data.items.map(r => r.title), ['最后一条'])
+  assert.equal(things.data.more, false)
+  assert.equal(things.data.error, '')
+}
+
+async function clearWhilePaging() {
+  const things = open('things')
+  const rows = batch('a'), tail = [row('末尾')]
+  const initial = things.onShow()
+  take()({ items: rows })
+  await initial
+  const paging = things.next()
+  await things.filteredList({ term: 'a17' })
+  assert.deepEqual(things.data.items.map(r => r._id), ['a17'])
+  // 用户用退格清空输入框。分页响应比输入防抖更早到达。
+  things.search(event({}, ''))
+  take('list', 50)({ items: tail })
+  await boundary(50, rows[49], tail)
+  await verifyFirst(rows)
+  await paging
+  assert.deepEqual(things.data.items.map(r => r._id), rows.map(r => r._id))
+  await things.next()
+  assert.deepEqual(things.data.items.map(r => r._id), [...rows, ...tail].map(r => r._id))
+}
+
+async function localListReturn() {
+  const read = wx.getStorageSync
+  app.globalData.mode = 'local'
+  const rows = [...batch('a'), ...batch('b'), ...batch('c'), row('final')]
+  const stored = key => key === 'mage.demo.cases.v2' ? { items: structuredClone(rows), logs: {} } : read(key)
+  wx.getStorageSync = stored
+  try {
+    const things = open('things')
+    await things.onShow()
+    await things.select(event({ index: 2 }))
+    await things.next()
+    assert.equal(things.data.items.length, 100)
+    app.caseList.until = 0
+    await things.onShow()
+    assert.equal(things.data.items.length, 100)
+    assert.equal(things.data.counts[2], 151)
+    await things.onShow()
+    await things.select(event({ index: 0 }))
+    app.caseList.until = 0
+    await things.onShow()
+    assert.equal(things.data.items.length, 50)
+    assert.equal(things.data.more, true)
+    await things.next()
+    app.caseList.until = 0
+    await things.onShow()
+    assert.deepEqual(things.data.items.map(r => r._id), rows.slice(0, 100).map(r => r._id))
+    await things.onPullDownRefresh()
+    assert.equal(things.data.items.length, 50)
+    wx.getStorageSync = () => { throw Error('本机暂时不可读') }
+    await things.onPullDownRefresh()
+    assert.ok(things.data.error)
+    wx.getStorageSync = stored
+    rows.unshift({ ...row('新数据'), updated: 2 })
+    await things.next()
+    assert.equal(things.data.error, '')
+    assert.deepEqual(things.data.items.map(r => r._id), rows.slice(0, 100).map(r => r._id))
+  } finally {
+    wx.getStorageSync = read
+  }
+}
+
+async function leaveExport() {
+  const { backup, shareBackup } = require('../miniprogram/lib/archive')
+  const { empty } = require('../miniprogram/lib/workspace')
+  const settings = open('settings')
+  const { shareFileMessage, getFileSystemManager } = wx
+  let writes = 0
+  wx.shareFileMessage = () => { throw Error('不应发起分享') }
+  wx.getFileSystemManager = () => { writes++; throw Error('不应写文件') }
+  try {
+    const stopped = assert.rejects(shareBackup(settings), /变化/)
+    settings.onHide()
+    settings.onShow()
+    take()({ items: batch('a'), exportBatchSize: 6 })
+    take('book')({ book: empty() })
+    await tick()
+    assert.equal(queue.length, 0)
+    await stopped
+    assert.equal(writes, 0)
+    const failed = assert.rejects(backup(), /操作没成功/)
+    const first = take()
+    take('book')({ ok: false, message: '读取失败' })
+    await failed
+    first({ items: batch('b') })
+    await tick()
+    assert.equal(queue.length, 0)
+  } finally {
+    Object.assign(wx, { shareFileMessage, getFileSystemManager })
+  }
+}
+
+async function cancelRelationEdit() {
+  const { empty } = require('../miniprogram/lib/workspace')
+  // 逻辑层保留传给 setData 的对象时，输入也不能改写共享的档案。
+  const detail = open('library', value => value)
+  detail.onLoad({ id: 'p1' })
+  const initial = detail.onShow()
+  const book = { ...empty(), people: [{ id: 'p1', name: '小林', caseIds: [] }, { id: 'p2', name: '小王', caseIds: [] }],
+    relations: [{ id: 'r1', from: 'p1', to: 'p2', kind: '同事', note: '原有内容' }] }
+  take()({ items: [] })
+  take('book')({ book })
+  await initial
+  detail.editRelation(event({ id: 'r1' }))
+  detail.field(event({ key: 'relation.note' }, '未保存修改'))
+  assert.equal(detail.data.relation.note, '未保存修改')
+  await detail.cancel()
+  assert.equal(detail.data.edges[0].note, '原有内容')
+  const peer = open('library')
+  peer.onLoad({ id: 'p2' })
+  await peer.onShow()
+  assert.equal(peer.data.edges[0].note, '原有内容')
+}
+
 async function sharedRecords() {
   const { empty } = require('../miniprogram/lib/workspace')
   const today = open('today')
@@ -171,6 +318,13 @@ async function sharedRecords() {
   calendar.onLoad()
   const list = open('library')
   list.onLoad()
+  const hiddenList = list.onShow()
+  const lateBook = take('book')
+  app.onHide()
+  lateBook({ book: { ...empty(), people: [{ id: 'old', name: '旧档案', caseIds: [] }] } })
+  await hiddenList
+  assert.equal(list.data.items.length, 0)
+  assert.match(list.data.error, /变化/)
   const first = list.onShow()
   // 普通人物列表不等待事情分页。
   take('book')({ book: empty() })
@@ -1997,7 +2151,7 @@ async function detailFeedback() {
 let failed = false
 async function run() {
   const regressions = [
-    sharedRecords, filterDuringAppend, exportRecovery,
+    sharedRecords, cancelRelationEdit, filterDuringAppend, filterDuringBoundary, clearWhilePaging, localListReturn, leaveExport, exportRecovery,
     slowActions, detailLifecycle, directSubmission, clipboardAndClosing, detailSheets, pageInteractions, detailFeedback, expireAfterReplacement, sharedLatestFirst, longLegacyScan, explicitRefreshAfterConflict, retryReplacedDuringAppend,
     cancelledOffset, replacedFirstAppend, latestSummaryById, firstPageConflictTwice, replacedFirstEndsList,
     recoverReturnedAppend, legacyMovedRecord, deletedBeforeOffset, legacyConflictOnReread, emptyTailConflict,

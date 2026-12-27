@@ -166,11 +166,12 @@ Page({
     rescue(type === 'people' ? { person: selected.name } : { project: selected.name })
   },
   editRelation(e) {
-    const { selected } = this.data
+    const { selected, loading, busy } = this.data
+    if (loading || busy || !selected) return
     const peer = this.book.people.find(p => p.id !== selected.id)
     if (!peer) return notify('请先添加另一位人物')
     const existing = this.book.relations.find(r => r.id === e.currentTarget.dataset.id)
-    const relation = existing || { from: selected.id, to: peer.id, kind: kinds[0], note: '' }
+    const relation = existing ? { ...existing } : { from: selected.id, to: peer.id, kind: kinds[0], note: '' }
     this.setData({ relation, peerNames: this.book.people.map(p => p.name),
       fromName: this.book.people.find(p => p.id === relation.from).name,
       toName: this.book.people.find(p => p.id === relation.to).name, error: '' })

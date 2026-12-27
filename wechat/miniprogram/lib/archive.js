@@ -3,7 +3,7 @@ const { create } = require('./flow')
 const { plays } = require('./engine')
 const { firstPage, currentPage } = require('./desk')
 const { empty } = require('./workspace')
-const { allCases, getBook } = require('./records')
+const { readAllCases, getBook } = require('./records')
 const { recall, stash } = require('./drafts')
 const ideas = require('./ideas')
 
@@ -128,10 +128,16 @@ async function cloudBackup(active) {
   const app = getApp()
   const state = firstPage('cloud', true)
   const revision = app.bookRevision
-  const check = () => {
-    if (!active() || !currentPage(state) || app.bookWrites || revision !== app.bookRevision) throw Error(changed)
-  }
-  const [rows, book, first] = await Promise.all([allCases(state), getBook(), state.first])
+  const firstPageRequest = state.first
+  let stopped = false
+  const running = () => !stopped && active() && !app.bookWrites && revision === app.bookRevision &&
+    state.first === firstPageRequest && currentPage(state)
+  const check = () => { if (!running()) throw Error(changed) }
+  const [rows, book, first] = await Promise.all([
+    readAllCases(state, { active: running }),
+    getBook().catch(error => { stopped = true; throw error }),
+    firstPageRequest
+  ])
   // 旧云函数未声明批量读取能力，继续走原有 read 接口。
   const size = Number.isSafeInteger(first.exportBatchSize) ? Math.max(1, Math.min(6, first.exportBatchSize)) : 1
   const groups = batches(rows, size)
@@ -147,6 +153,7 @@ async function cloudBackup(active) {
 
 // 只导出业务数据，不复制设备存储、开发配置和凭据。
 async function backup(active = () => true) {
+  if (!active()) throw Error(changed)
   const mode = storageMode()
   const { items, book } = mode === 'local' ? localBackup() : await cloudBackup(active)
   if (mode !== storageMode() || !active()) throw Error(changed)
@@ -155,9 +162,11 @@ async function backup(active = () => true) {
     profile: readProfile(), favorites: Array.isArray(favorites) ? favorites : [], book, items }, null, 2)
 }
 async function shareBackup(page) {
+  const task = page.exportTask = {}
   if (!wx.shareFileMessage || !wx.getFileSystemManager) throw Error('当前微信无法导出文件')
-  const content = await backup(() => !page.gone && !page.hidden)
-  if (page.gone || page.hidden) return
+  const active = () => !page.gone && !page.hidden && page.exportTask === task
+  const content = await backup(active)
+  if (!active()) return
   const fs = wx.getFileSystemManager()
   const fileName = 'mage-' + Date.now() + '.json'
   const filePath = wx.env.USER_DATA_PATH + '/' + fileName

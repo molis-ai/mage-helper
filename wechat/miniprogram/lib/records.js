@@ -6,7 +6,7 @@ function uid() { return Date.now().toString(36) + '_' + Math.random().toString(3
 function allCases(state, prefix) {
   const first = state.first
   if (state.full && state.full.first === first) return state.full.value
-  const value = collect(state, first, prefix).catch(error => {
+  const value = readAllCases(state, { prefix }).catch(error => {
     if (state.full && state.full.value === value) state.full = null
     throw error
   })
@@ -14,12 +14,14 @@ function allCases(state, prefix) {
   return value
 }
 
-async function collect(state, first, prefix) {
+// 可取消的导出单独遍历，避免把页面退出的结果写入共享缓存。
+async function readAllCases(state, { prefix, active = () => true }) {
+  const first = state.first
   const { items } = await first
   // 翻到一半开始检索时，已有各批均已去重并校验顺序，沿用同一组 ID 继续读取。
   const rows = prefix ? prefix.rows : items.slice()
   const ids = prefix ? prefix.ids : new Set()
-  const check = () => state.first === first && currentPage(state)
+  const check = () => active() && state.first === first && currentPage(state)
   const error = '事情列表已变化，请刷新'
   if (!check() || (!prefix && !validBatch(rows, ids))) throw Error(error)
   let length = prefix ? pageSize : rows.length
@@ -107,4 +109,4 @@ const lifecycle = {
 function confirmRemove(title, content, action) {
   wx.showModal({ title, content, confirmText: '删除', confirmColor: '#b23721', success: r => { if (r.confirm) action() } })
 }
-module.exports = { uid, getBook, allCases, changeBook, lifecycle, confirmRemove }
+module.exports = { uid, getBook, allCases, readAllCases, changeBook, lifecycle, confirmRemove }

@@ -107,7 +107,7 @@ async function request(data, mode = storageMode()) {
 }
 
 // 成功响应也可能不完整，不能清空输入后才在页面里发现缺少事项。
-function validResult(action, result) {
+function validResult({ action, id, knownTurns }, result) {
   if (action === 'modelStatus') return typeof result.ai === 'boolean' && typeof result.model === 'string'
   if (action === 'chatVision') return true // 识图模块单独校验气泡
   if (action === 'book' || action === 'updateBook') {
@@ -115,13 +115,20 @@ function validResult(action, result) {
     return book && Number.isSafeInteger(book.version) && ['people','projects','relations','events'].every(k => Array.isArray(book[k]))
   }
   if (action === 'readBatch') return Array.isArray(result.records) &&
-    result.records.every(record => record && validResult('read', record))
+    result.records.every(record => record && validResult({ action: 'read' }, record))
   if (action === 'delete') return result.deleted === true
   if (action === 'list') {
     const rows = values => Array.isArray(values) && values.every(row => row && typeof row === 'object')
     return rows(result.items) && (result.extra == null || rows(result.extra))
   }
-  return !!result.item && result.item._id != null && Array.isArray(result.turns)
+  const { item, turns, appendTurns } = result
+  if (!item || item._id == null || !Array.isArray(turns)) return false
+  if (!appendTurns) return true
+  // 只有当前事项的连续增量可以追加。旧版服务返回的完整历史仍整体替换。
+  const added = action === 'reply' ? 1 : 0
+  return appendTurns === true && item._id === id && Number.isSafeInteger(knownTurns) &&
+    item.count === knownTurns + added && turns.length === added &&
+    (!added || (turns[0] && turns[0].seq === item.count))
 }
 
 async function execute(data, mode) {
@@ -175,7 +182,7 @@ async function transport(data, mode) {
   if (result && !result.ok && result.message === '不支持此操作' && ['create', 'confirm', 'reply'].includes(data.action)) {
     throw new Error('服务正在升级中，请稍后再试')
   }
-  if (!result || result.ok !== true || !validResult(data.action, result)) {
+  if (!result || result.ok !== true || !validResult(data, result)) {
     const message = result && result.ok === false && result.message
     if (typeof message === 'string' && safeCaseMessage.test(message)) throw new Error(message)
     console.warn('unexpected_service_response', data.action)

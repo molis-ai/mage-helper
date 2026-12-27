@@ -12,7 +12,10 @@ Page({
         logs: audit.read().map(row => ({ ...row, date: displayDate(row.at) })) })
     } catch (_) { notify('读取本机设置失败') }
   },
-  onHide() { this.hidden = true },
+  onHide() {
+    this.hidden = true
+    this.exportTask = null
+  },
   onUnload() { this.gone = true },
   async check() {
     if (this.data.busy || !this.data.cloud) return
@@ -76,7 +79,7 @@ Page({
       if (!r.confirm || this.gone || this.hidden || this.data.busy) return
       this.setData({ busy: true })
       try { await shareBackup(this) }
-      catch (_) { if (!this.gone) notify('导出未完成，原记录已保留') }
+      catch (_) { if (!this.gone && this.exportTask) notify('导出未完成，原记录已保留') }
       finally { if (!this.gone) this.setData({ busy: false }) }
     } })
   },

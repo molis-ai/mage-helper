@@ -423,6 +423,15 @@ async function main() {
       assert.equal(await entries.count(), 50)
       await act('[bindtap="next"]')
       assert.equal(await entries.count(), 100)
+      const things = page
+      await act('.entry[url$="=long_99"]')
+      assert.equal(page.data.item._id, 'long_99')
+      page.onUnload?.()
+      page = things
+      app.caseList.until = 0
+      await page.onShow()
+      await draw()
+      assert.equal(await entries.count(), 100)
       await act('[bindtap="next"]')
       assert.equal(await entries.count(), 104)
       assert.equal(await tab.locator('[bindtap="next"]').count(), 0)

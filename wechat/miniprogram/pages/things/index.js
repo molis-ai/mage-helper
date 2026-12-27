@@ -50,12 +50,12 @@ Page({
       this.filterItems({ filter: 3, term: '' })
     }
     // 自动刷新保留未完成的恢复目标，主动下拉则从第一页开始。
-    return this.load(false, false, this.filtered() ? Number.MAX_SAFE_INTEGER : this.reloadLimit)
+    return this.load(false, false, this.reloadLimit)
   },
   filtered() { return !!(this.data.term.trim() || this.data.filter) },
   async filteredList(patch) {
     this.filterItems(patch)
-    if (this.data.more && this.filtered()) await this.load(false, false, Number.MAX_SAFE_INTEGER)
+    if (this.data.more && this.filtered()) await this.load(false)
   },
   onUnload() {
     this.token = null
@@ -63,7 +63,7 @@ Page({
   },
   onReachBottom() { return this.next() },
   async onPullDownRefresh() {
-    try { await this.load(false, true, this.filtered() ? Number.MAX_SAFE_INTEGER : 0) }
+    try { await this.load(false, true) }
     finally { if (wx.stopPullDownRefresh) wx.stopPullDownRefresh() }
   },
   discardInvalid() {
@@ -95,7 +95,7 @@ Page({
       (this.page.failed || !app.caseList)) recovery = this.all.length + pageSize
     this.reloadLimit = recovery
     const sameFirst = this.page && this.loadedFirst === this.page.first && !(this.filtered() && more)
-    const extend = append && sameFirst &&
+    const extend = append && sameFirst && (mode !== 'local' || app.caseList === this.page) &&
       !(app.caseList && app.caseList !== this.page && currentPage(app.caseList))
     // 首页可能在同一句柄内替换首批。保留加载更多的目标条数，
     // 从新首批读到目标页后整体替换，不把新首批单独提交给视图。
@@ -129,12 +129,14 @@ Page({
           scan = this.filtered()
           return scan
         })
-        if (items && scan) {
+        // 等待边界复核时也可能刚开始搜索，此时继续从下一批读到末页。
+        if (items && items.length === pageSize && (scan || this.filtered())) {
           const rows = await allCases(page, { rows: this.all.concat(items), ids })
           result = { rows, more: false, scanned: true }
         } else if (items) result = { rows: items, more: items.length === pageSize }
       } else {
-        const limit = this.filtered() ? Number.MAX_SAFE_INTEGER : append ? this.all.length + pageSize : this.reloadLimit || pageSize
+        const limit = append ? this.all.length + pageSize :
+          this.reloadLimit || (refresh ? pageSize : this.visibleLimit || pageSize)
         result = await readPages(page, limit, active, () => this.filtered())
         if (!append && result === null) throw new Error('列表仍在变化，请重试')
       }
@@ -161,10 +163,14 @@ Page({
     const { rows } = result
     this.reloadLimit = 0
     const appendRows = extend && !result.scanned
+    // 输入防抖期间，搜索框可能已清空，但视图仍是上次的部分匹配。
+    const appendView = appendRows && this.data.items.length === this.all.length
     this.all = appendRows ? this.all.concat(rows) : rows
     this.page = page
     this.loadedFirst = first
-    this.filterItems({ ...done, more: result.more }, result.scanned || this.filtered() ? pageSize : this.all.length, appendRows)
+    const filtered = result.scanned || this.filtered() || (appendRows && !appendView)
+    const visible = refresh ? pageSize : this.visibleLimit || pageSize
+    this.filterItems({ ...done, more: result.more }, filtered ? visible : this.all.length, appendView)
   },
   next() {
     if (this.data.loading || this.data.refreshing || this.data.loadingMore) return
@@ -199,6 +205,8 @@ Page({
   showMatches(patch, limit, append) {
     const now = Date.now()
     const end = Math.min(limit, this.matches.length)
+    // 全量检索与视图翻页独立。返回时保留展开范围，切换筛选重新从首屏展示。
+    this.visibleLimit = Math.max(1, Math.ceil(end / pageSize)) * pageSize
     patch.moreMatches = end < this.matches.length
     if (append) {
       Object.assign(patch, timePatch(this.data.items, 'items'))

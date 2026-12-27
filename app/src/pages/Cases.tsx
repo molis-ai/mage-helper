@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import {
   createManualCase,
   deleteCase,
@@ -11,7 +11,7 @@ import { MageBubble } from '../components/MageAvatar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Btn, StatusLabel } from '../components/ui';
 
-function Section({
+const Section = memo(function Section({
   title,
   items,
   navigate,
@@ -74,7 +74,7 @@ function Section({
       </ul>
     </section>
   );
-}
+});
 
 export function Cases({
   navigate,
@@ -121,7 +121,6 @@ export function Cases({
       setNotes('');
       setInput('');
       setShowCreate(false);
-      await refresh();
       navigate({ name: 'case', id: c.id });
     } catch (e) {
       setErr(String(e));
@@ -130,10 +129,10 @@ export function Cases({
     }
   };
 
-  const requestDelete = (c: Case) => {
+  const requestDelete = useCallback((c: Case) => {
     setErr(null);
     setPendingDelete(c);
-  };
+  }, []);
 
   const confirmDelete = async () => {
     const c = pendingDelete;

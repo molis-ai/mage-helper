@@ -71,13 +71,12 @@ impl Store {
     }
 
     pub fn save(&self, data: &AppData) -> Result<(), String> {
-        self.ensure_dir()?;
-        // 主存 SQLite
-        sqlite_store::save_sqlite(&self.root, data)?;
+        // 同一份序列化结果先提交主存，再原子替换兼容备份。
+        let raw = serde_json::to_string(data).map_err(|e| format!("serialize: {e}"))?;
+        sqlite_store::save_serialized(&self.root, &raw)?;
         // 兼容备份 JSON（双写，便于回滚/调试）
         let path = self.data_path();
         let tmp = path.with_extension("json.tmp");
-        let raw = serde_json::to_string_pretty(data).map_err(|e| format!("serialize: {e}"))?;
         fs::write(&tmp, raw).map_err(|e| format!("write tmp: {e}"))?;
         fs::rename(&tmp, &path).map_err(|e| format!("rename data: {e}"))?;
         Ok(())
@@ -85,7 +84,7 @@ impl Store {
 }
 
 pub(crate) fn merge_idea_tags_from_defaults(ideas: &mut [crate::domain::Idea]) {
-    let defaults = crate::domain::default_ideas();
+    let defaults = crate::domain::idea_defaults();
     for idea in ideas.iter_mut() {
         if !idea.who_tags.is_empty() || !idea.what_tags.is_empty() || !idea.situation_tags.is_empty()
         {
@@ -170,7 +169,12 @@ mod tests {
         data.cases.push(c);
         store.save(&data).unwrap();
 
+        let backup = fs::read(store.data_path()).unwrap();
         let loaded = store.load().unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&backup).unwrap(),
+            serde_json::to_value(&loaded).unwrap()
+        );
         assert_eq!(loaded.world.who, "工程师");
         assert_eq!(loaded.world.where_, "互联网");
         assert_eq!(loaded.cases.len(), 1);

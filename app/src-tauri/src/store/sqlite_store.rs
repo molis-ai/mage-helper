@@ -42,9 +42,10 @@ pub fn load_sqlite(root: &Path) -> Result<Option<AppData>, String> {
         .query([])
         .map_err(|e| format!("sqlite query: {e}"))?;
     if let Some(row) = rows.next().map_err(|e| format!("sqlite row: {e}"))? {
-        let raw: String = row.get(0).map_err(|e| format!("sqlite get: {e}"))?;
+        let raw = row.get_ref(0).map_err(|e| format!("sqlite get: {e}"))?;
+        let raw = raw.as_str().map_err(|e| format!("sqlite text: {e}"))?;
         let mut data: AppData =
-            serde_json::from_str(&raw).map_err(|e| format!("parse sqlite json: {e}"))?;
+            serde_json::from_str(raw).map_err(|e| format!("parse sqlite json: {e}"))?;
         if data.ideas.is_empty() {
             data.ideas = crate::domain::default_ideas();
         } else {
@@ -57,10 +58,14 @@ pub fn load_sqlite(root: &Path) -> Result<Option<AppData>, String> {
 }
 
 pub fn save_sqlite(root: &Path, data: &AppData) -> Result<(), String> {
+    let raw = serde_json::to_string(data).map_err(|e| format!("serialize: {e}"))?;
+    save_serialized(root, &raw)
+}
+
+pub(super) fn save_serialized(root: &Path, raw: &str) -> Result<(), String> {
     std::fs::create_dir_all(root).map_err(|e| format!("create data dir: {e}"))?;
     let path = db_path(root);
     let conn = open_db(&path)?;
-    let raw = serde_json::to_string(data).map_err(|e| format!("serialize: {e}"))?;
     let now = chrono::Utc::now().to_rfc3339();
     conn.execute(
         "INSERT INTO app_blob (id, json, updated_at) VALUES (1, ?1, ?2)
